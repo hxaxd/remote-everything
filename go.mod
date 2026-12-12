@@ -1,6 +1,6 @@
 module github.com/hxaxd/remote-everything
 
-go 1.26.10
+go 1.26.12
 
 require (
 	github.com/dop251/goja v0.0.0-20260915173639-b3fa02110dbd
