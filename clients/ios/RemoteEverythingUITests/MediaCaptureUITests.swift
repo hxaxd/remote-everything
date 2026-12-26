@@ -1,11 +1,6 @@
 import XCTest
 
-/// Asks the application's WKWebView to call the system's camera, microphone and
-/// location APIs, and records what the page was told. The gateway, node and
-/// camera-test application are the caller's fixtures; the tests skip unless
-/// `RE_E2E_MEDIA_NODE` and `RE_E2E_MEDIA_APP` name them.
 final class MediaCaptureUITests: XCTestCase {
-
     private var app: XCUIApplication!
     private var springboard: XCUIApplication!
     private var nodeName = ""
@@ -64,8 +59,6 @@ final class MediaCaptureUITests: XCTestCase {
         denySystemPrompts(rounds: 3)
         line("DENIED", waitForStatus(prefix: "STATUS:av:ERR", timeout: 20))
 
-        // A system-level denial is remembered: asking again must fail without
-        // another system question.
         tapButton("请求相机和麦克风")
         usleep(2_000_000)
         let again = waitForStatus(prefix: "STATUS:av:ERR", timeout: 10)
@@ -88,14 +81,12 @@ final class MediaCaptureUITests: XCTestCase {
         line("LIVE", waitForStatus(prefix: "STATUS:av:OK", timeout: 25))
         attachScreenshot(named: "c07-live")
 
-        // Backgrounding the app must not leave the capture running.
         XCUIDevice.shared.press(.home)
         sleep(2)
         attachScreenScreenshot(named: "c07-backgrounded")
         app.activate()
         sleep(1)
 
-        // The way out of S4 is the edge-swipe panel, not a navigation bar.
         let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.5))
         let across = app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5))
         edge.press(forDuration: 0.05, thenDragTo: across)
@@ -108,8 +99,6 @@ final class MediaCaptureUITests: XCTestCase {
         sleep(2)
         attachScreenshot(named: "c07-after-exit")
     }
-
-    // MARK: - Fixtures
 
     private func openTestPage() {
         app.launch()

@@ -1,16 +1,3 @@
-// The behaviour all three clients share, asserted against the fixtures in
-// clients/behavior — the same files the Android and iOS clients read.
-//
-// A fixture is a description, not a wire message, and it is allowed to carry prose the
-// decoders here do not use, so the fixtures are read leniently. What is asserted is the
-// conclusion: the same refusal is the same name, the same two gateways are one row, the
-// same paths choose the same one, the same catalog answer is the same screen, and the
-// same patience is the same number. A client that stops agreeing with these fails here.
-//
-// The fixtures are shipped inside the test bundle (`resources/rawfile/behavior/`), and
-// `audit_source.py` fails if a copy differs from `clients/behavior/fixtures/`, so the
-// bytes asserted on a device are the bytes in the repository.
-
 import { describe, expect, it } from '@ohos/hypium';
 import { abilityDelegatorRegistry } from '@kit.TestKit';
 import { util } from '@kit.ArkTS';
@@ -26,16 +13,12 @@ import { PathSelector } from '../../../../main/ets/core/pathselect/PathSelector'
 import { WebAppPrefs } from '../../../../main/ets/core/store/WebAppPrefs';
 import { WebSessionScope } from '../../../../main/ets/core/store/WebSessionScope';
 
-/** The test module's own name: the HAP these fixtures ship inside. */
 const TEST_MODULE: string = 'entry_test';
 
-/** One fixture file, by name, from the test bundle. */
 function fixture(name: string): string {
   const delegator: abilityDelegatorRegistry.AbilityDelegator = abilityDelegatorRegistry.getAbilityDelegator();
   try {
-    // The fixtures ship in the test module's own HAP, so they are read through that
-    // module's context: the application context answers with the module under test,
-    // whose resources hold no `behavior/` directory at all.
+    // Read fixtures from the test HAP. The application context points at a different resource bundle.
     const context: Context = delegator.getAppContext().createModuleContext(TEST_MODULE);
     const bytes: Uint8Array = context.resourceManager.getRawFileContentSync(`behavior/${name}`);
     return new util.TextDecoder().decodeToString(bytes);
@@ -45,7 +28,6 @@ function fixture(name: string): string {
   }
 }
 
-/** A reader over a fixture: a description, so only what is asserted is read. */
 function reader(text: string, what: string): JsonReader {
   return JsonReader.parse(text, what);
 }
@@ -58,7 +40,6 @@ function arrayOf(document: JsonReader, name: string): JsonReader[] {
   return items;
 }
 
-/** The shape of web-app-prefs.json: a description, read as one. */
 interface WebAppPrefsDefaults {
   orientation: string;
   userAgent: string;
@@ -71,7 +52,6 @@ interface WebAppPrefsFixture {
   userAgents: string[];
 }
 
-/** The selector under test, with no gateway behind it: nothing here touches a network. */
 function selector(): PathSelector {
   return new PathSelector();
 }
@@ -87,8 +67,6 @@ export default function behaviorFixturesTest() {
       }
     });
 
-    // --- errors.json ---------------------------------------------------------
-
     it('every refusal is the name the contract gives it', 0, () => {
       const document: JsonReader = reader(fixture('errors.json'), 'errors.json');
       const cases: JsonReader[] = arrayOf(document, 'cases');
@@ -101,8 +79,6 @@ export default function behaviorFixturesTest() {
         expect(MessageKeys.forError(parsed as ErrorCode)).assertEqual(key);
       }
     });
-
-    // --- nodes.json ----------------------------------------------------------
 
     it('the same machine through two gateways is one row with the LAN path chosen', 0, () => {
       const document: JsonReader = reader(fixture('nodes.json'), 'nodes.json');
@@ -137,11 +113,8 @@ export default function behaviorFixturesTest() {
         const node: Node = found as Node;
         expect(node.name).assertEqual(want.string('name'));
         expect(node.paths.length).assertEqual(want.number('pathCount'));
-        // The chosen path is the first one after routing.
         expect(node.paths[0].origin).assertEqual(want.string('chosenOrigin'));
         expect(node.paths[0].isPrivate).assertEqual(want.bool('chosenIsPrivate'));
-        // What the link is called follows the gateway's declaration when it made one:
-        // a private address can still be a path that crosses the internet.
         const chosenLink: string | null = want.optionalString('chosenLink');
         if (chosenLink !== null) {
           expect(`${node.paths[0].link}`).assertEqual(chosenLink);
@@ -149,7 +122,6 @@ export default function behaviorFixturesTest() {
       }
     });
 
-    // --- paths.json ----------------------------------------------------------
     it('shared TLS certificates require host validity and pin',0,() => {
       const document: JsonReader = reader(fixture('tls.json'),'tls.json');
       const certificates: JsonReader = document.object('certificates');
@@ -204,12 +176,6 @@ export default function behaviorFixturesTest() {
       }
     });
 
-    /**
-     * A remembered path is kept while it answers *and* while it is still the best
-     * class there is: the moment a private path answers, the phone takes it — which
-     * is what makes walking into the LAN's room switch a phone off the tunnel it
-     * happened to pair with first.
-     */
     it('a remembered path holds its place only while it is the best there is', 0, () => {
       const document: JsonReader = reader(fixture('paths.json'), 'paths.json');
       const cases: JsonReader[] = arrayOf(document, 'remembered');
@@ -225,8 +191,6 @@ export default function behaviorFixturesTest() {
           const isPrivate: boolean = path.bool('isPrivate');
           const origin: string = path.string('origin');
           paths.push(new GatewayPath(origin, origin, reachable, latency, isPrivate, null));
-          // The state an app is in when it has paired over the internet and has not
-          // yet been in the same room as the gateway: only the remembered path answers.
           seed.push(new GatewayPath(origin, origin, origin === remembered ? reachable : false, latency,
             isPrivate, null));
         }
@@ -240,15 +204,11 @@ export default function behaviorFixturesTest() {
       }
     });
 
-    // --- cadence.json --------------------------------------------------------
-
     it('the patience is the one all three clients share', 0, () => {
       const document: JsonReader = reader(fixture('cadence.json'), 'cadence.json');
       expect(document.number('nodeRefreshMs')).assertEqual(Cadence.nodeRefreshMs);
       expect(document.number('catalogRefreshMs')).assertEqual(Cadence.catalogRefreshMs);
       expect(document.number('controlPollMs')).assertEqual(Cadence.controlPollMs);
-      // A factor, not a duration: asserted as close rather than equal, the way the
-      // other two clients assert it.
       expect(Math.abs(document.number('controlPollFactor') - Cadence.controlPollFactor) < 0.0001).assertTrue();
       expect(document.number('controlPollCeilingMs')).assertEqual(Cadence.controlPollCeilingMs);
       expect(document.number('controlPollTimeoutMs')).assertEqual(Cadence.controlPollTimeoutMs);
@@ -257,8 +217,6 @@ export default function behaviorFixturesTest() {
       expect(document.number('probeTimeoutMs')).assertEqual(Cadence.probeTimeoutMs);
       expect(document.number('requestTimeoutMs')).assertEqual(Cadence.requestTimeoutMs);
     });
-
-    // --- catalog.json --------------------------------------------------------
 
     it('a catalog answer is the screen the contract gives it', 0, () => {
       const document: JsonReader = reader(fixture('catalog.json'), 'catalog.json');
@@ -281,14 +239,11 @@ export default function behaviorFixturesTest() {
             }
           }
         } else {
-          // `node.offline` is a state the screen shows, not an error page.
           expect(`${name}: ${screen}`).assertEqual(`${name}: ${MessageKeys.NODE_OFFLINE}`);
           expect(answer.computerConnected).assertFalse();
         }
       }
     });
-
-    // --- message-keys.json ---------------------------------------------------
 
     it('the vocabulary is the one the fixture names', 0, () => {
       const text: string = fixture('message-keys.json');
@@ -303,8 +258,6 @@ export default function behaviorFixturesTest() {
         expect(resName).assertEqual(key.replace(/\./g, '_'));
       }
     });
-
-    // --- web-app-prefs.json --------------------------------------------------
 
     it('the per-application web choices are the vocabulary the fixture names', 0, () => {
       const document: WebAppPrefsFixture = JSON.parse(fixture('web-app-prefs.json')) as WebAppPrefsFixture;

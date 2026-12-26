@@ -1,5 +1,4 @@
-// genbundle 为节点 e2e harness 生成一份固定身份与控制令牌的节点 bootstrap
-// bundle。真实部署的 bundle 由网关侧生成，这个工具只服务测试。
+// 生成测试用的固定节点身份和令牌。仅用于本地进程测试。
 package main
 
 import (

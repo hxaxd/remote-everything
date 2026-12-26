@@ -1,9 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// S5: language, appearance, connections, updates, and what this build is.
 struct SettingsScreen: View {
-
     @EnvironmentObject private var model: AppModel
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
@@ -69,8 +67,6 @@ struct SettingsScreen: View {
             Text(l10n(MessageKeys.SETTINGS_FORGET_CONFIRM))
         }
     }
-
-    // MARK: - Sections
 
     private func languageSection(_ theme: Theme) -> some View {
         Section {
@@ -156,9 +152,6 @@ struct SettingsScreen: View {
 
         return VStack(alignment: .leading, spacing: Theme.gapS) {
             HStack(alignment: .center, spacing: Theme.gapS) {
-                // What the connection is, and what it is called, one under the other
-                // and the same size, each a tap away from the clipboard: the address
-                // is what a person reads, the name is what they send with it.
                 VStack(alignment: .leading, spacing: 2) {
                     copyButton(identity.origin, display: displayAddress(identity.origin), theme: theme, colour: theme.textPrimary)
                     copyButton(identity.deviceName, theme: theme, colour: theme.textSecondary)
@@ -211,9 +204,6 @@ struct SettingsScreen: View {
         .listRowSeparator(.hidden)
     }
 
-    /// A line of a connection that is also a thing to take away. It is a
-    /// Button rather than a Text with a tap gesture: a List row can swallow a
-    /// gesture, and the address is too useful to be a hit-target accident.
     private func copyButton(_ value: String, display: String? = nil, theme: Theme, colour: Color, font: Font = Theme.body) -> some View {
         Button { copy(value) } label: {
             Text(display ?? value)
@@ -227,9 +217,6 @@ struct SettingsScreen: View {
         .accessibilityLabel(display ?? value)
     }
 
-
-    /// The clipboard has no opinion about what happened, so this screen says so —
-    /// once, briefly, the way a screen says everything else it has to say.
     private func copy(_ value: String) {
         UIPasteboard.general.string = value
         copiedTask?.cancel()
@@ -241,9 +228,6 @@ struct SettingsScreen: View {
         }
     }
 
-    /// Three plain rows, the way a page about the build reads: what this app is, what
-    /// it speaks, and what this phone calls itself. Nothing is boxed, because none of it
-    /// is a list — and the version number is the update check, without a button saying so.
     private func aboutSection(_ theme: Theme) -> some View {
         Section {
             versionRow(theme)
@@ -264,14 +248,6 @@ struct SettingsScreen: View {
         }
     }
 
-    /**
-     * The version line of "about this build", which is also the update check.
-     *
-     * Short outcomes ("checking…", "up to date") live on the same line between the
-     * label and the version without shifting the rows beneath it. An available update
-     * highlights the new version on the right, and detailed store instructions only
-     * appear below when there is an update to act on.
-     */
     private func versionRow(_ theme: Theme) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline) {
@@ -349,11 +325,6 @@ struct SettingsScreen: View {
         }
     }
 
-    /**
-     * One line of "about this build": what it is on the left, what it is on the right,
-     * and — where there is something a person can do with the value — the whole row is
-     * what they tap. No button, because the value is the thing.
-     */
     private func aboutRow(
         _ label: String,
         _ value: String,
@@ -379,9 +350,6 @@ struct SettingsScreen: View {
         }
     }
 
-    // MARK: - Helpers
-
-    /// The address an operator knows: host and port, without the scheme.
     private func displayAddress(_ origin: String) -> String {
         var value = origin
         if let range = value.range(of: "://") {

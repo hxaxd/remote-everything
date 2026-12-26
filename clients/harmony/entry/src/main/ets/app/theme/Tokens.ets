@@ -1,9 +1,3 @@
-// The visual tokens all three clients share, as values ArkUI can use.
-//
-// Nothing in the app picks a colour, a radius, a size or a gap that is not named
-// here: three radii, five type steps, one spacing grid. Palettes are complete in both
-// modes — dark mode is not a filter over light mode, it is the other column.
-
 export class Palette {
   readonly bg: string;
   readonly bgElevated: string;
@@ -43,26 +37,16 @@ export const DARK: Palette = new Palette(
   '#141414', '#1E1E1E', '#E8E8E8', '#A0A0A0', '#6E6E6E', '#2E2E2E',
   '#6E97C4', '#0F1B28', '#63A98B', '#C9A55C', '#C47A7A', '#6E6E6E');
 
-/** The share of a colour that a badge or an icon tile is filled with. */
 export function tileAlpha(dark: boolean): number {
   return dark ? 0.20 : 0.12;
 }
 
-/** A colour with an alpha, as ArkUI's `#AARRGGBB` string. */
 export function withAlpha(color: string, alpha: number): string {
   const value: number = Math.round(Math.max(0, Math.min(1, alpha)) * 255);
   const hex: string = value < 16 ? `0${value.toString(16)}` : value.toString(16);
   return `#${hex.toUpperCase()}${color.startsWith('#') ? color.substring(1) : color}`;
 }
 
-/**
- * The type scale: size and line height, per style.md §3.
- *
- * Every size grows with the screen: a phone reads these at one times, a tablet at up
- * to one and a half, so the words and the rows they sit in keep the same share of
- * the screen instead of shrinking into a corner of it. `applyScale` is applied before
- * the first frame (from the window measure) and whenever the window size changes.
- */
 export class TypeScale {
   private static readonly BASE_TITLE: number = 20;
   private static readonly BASE_HEADLINE: number = 17;
@@ -76,7 +60,6 @@ export class TypeScale {
   static caption: number = TypeScale.BASE_CAPTION;
   static footnote: number = TypeScale.BASE_FOOTNOTE;
 
-  /** One times on a phone-sized short side, up to 1.25 on a tablet. */
   static uiScale(shortSideVp: number): number {
     if (shortSideVp <= 0) {
       return 1;
@@ -89,8 +72,6 @@ export class TypeScale {
     TypeScale.title = Math.round(TypeScale.BASE_TITLE * factor);
     TypeScale.headline = Math.round(TypeScale.BASE_HEADLINE * factor);
     TypeScale.body = Math.round(TypeScale.BASE_BODY * factor);
-    // The small words grow less than the big ones, so a status line keeps a
-    // status line's proportions instead of becoming a headline on a big screen.
     const quiet: number = 1 + (factor - 1) * 0.6;
     TypeScale.caption = Math.round(TypeScale.BASE_CAPTION * quiet);
     TypeScale.footnote = Math.round(TypeScale.BASE_FOOTNOTE * quiet);
@@ -101,8 +82,6 @@ export class TypeScale {
   }
 }
 
-/** The three radii, the spacing grid and the row heights — all scaled with the type
- * they sit beside, so a tablet gets bigger rows and not just bigger words. */
 export class Metrics {
   private static readonly BASE_RADIUS_CARD: number = 14;
   private static readonly BASE_RADIUS_CONTROL: number = 10;
@@ -156,10 +135,8 @@ export class Metrics {
     Metrics.iconTileSmall = grown(Metrics.BASE_ICON_TILE_SMALL);
   }
 
-  /** The one shadow in the app, and only on overlays. */
   static readonly overlayShadow: ShadowOptions = { radius: 24, color: 'rgba(0,0,0,0.08)', offsetX: 0, offsetY: 8 };
   static readonly overlayShadowDark: ShadowOptions = { radius: 24, color: 'rgba(0,0,0,0.32)', offsetX: 0, offsetY: 8 };
 }
 
-/** Fingerprints and other tabular text: the system's monospace, so digits line up. */
 export const MONO_FAMILY: string = 'monospace';

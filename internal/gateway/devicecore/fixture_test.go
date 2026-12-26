@@ -23,9 +23,6 @@ var (
 	testNodeNames  = [2]string{"Desk", "Laptop"}
 )
 
-// testNode is one machine behind a test gateway: it answers its control endpoint
-// the way a node does, records what it was asked for, and can be taken away the
-// way a machine that went down is.
 type testNode struct {
 	id     string
 	token  string
@@ -47,8 +44,6 @@ func (node *testNode) record(what string) {
 	node.seen = append(node.seen, what)
 }
 
-// saw is every request this node was asked for, in order: a request the trust
-// refused must never appear here.
 func (node *testNode) saw() []string {
 	node.mutex.Lock()
 	defer node.mutex.Unlock()
@@ -82,9 +77,6 @@ func (node *testNode) serveHTTP(writer http.ResponseWriter, request *http.Reques
 	_, _ = io.WriteString(writer, `{"ok":true,"action":"`+command["action"]+`","computer_connected":true,"enabled":true,"running":true,"code":"ready","app":{"id":"fixture","name":"Fixture","description":"","icon":"F","accent":"#2563eb","computer_connected":true,"enabled":true,"running":true,"code":"ready"}}`)
 }
 
-// gatewayFixture is a gateway and the device trust in front of it: two nodes, each
-// a machine of its own with an identity and a control token of its own, so that a
-// device granted one of them can be shown not to reach the other.
 type gatewayFixture struct {
 	root  string
 	state gatewaycore.State
@@ -134,13 +126,11 @@ func newGatewayFixture(t *testing.T, approveOnRedemption bool) *gatewayFixture {
 	return fixture
 }
 
-// nodeAt is the node behind this gateway that an invitation or a grant names.
 func (fixture *gatewayFixture) nodeAt(index int) gatewaycore.Node {
 	node, _ := fixture.state.FindNode(testNodeIDs[index])
 	return node
 }
 
-// invite hands out an invitation for the node at index, and returns its token.
 func (fixture *gatewayFixture) invite(t *testing.T, index int) string {
 	t.Helper()
 	var output strings.Builder
@@ -154,8 +144,6 @@ func (fixture *gatewayFixture) invite(t *testing.T, index int) string {
 	return result.Invitation
 }
 
-// pair redeems an invitation for the node at index, and returns what the device
-// was given.
 func (fixture *gatewayFixture) pair(t *testing.T, index int) pairResponse {
 	t.Helper()
 	recorder := pairInvitation(t, fixture.trust, fixture.invite(t, index), `{"device_name":"Test Phone","credential_password":"credential-password-123"}`)
@@ -169,8 +157,6 @@ func (fixture *gatewayFixture) pair(t *testing.T, index int) pairResponse {
 	return paired
 }
 
-// activate asks for the node at index with this device's fingerprint, the way a
-// client does: the request says which node it is for.
 func (fixture *gatewayFixture) activate(fingerprint string, index int) (string, error) {
 	request := httptest.NewRequest(http.MethodPost, "/__remote_everything_activate", nil)
 	request.Header.Set(clientFingerprintHeader, fingerprint)
@@ -179,9 +165,6 @@ func (fixture *gatewayFixture) activate(fingerprint string, index int) (string, 
 	return code, err
 }
 
-// admit brings a paired device to the state its gateway admits it in: a gateway
-// whose invitation is the approval admits it by activating, and one whose operator
-// confirms devices needs that confirmation in between.
 func (fixture *gatewayFixture) admit(t *testing.T, fingerprint string, index int) {
 	t.Helper()
 	code, err := fixture.activate(fingerprint, index)
@@ -200,14 +183,10 @@ func (fixture *gatewayFixture) admit(t *testing.T, fingerprint string, index int
 	}
 }
 
-// request sends one admitted request the way a client does, for one node.
 func (fixture *gatewayFixture) request(method, path, fingerprint string, index int) *httptest.ResponseRecorder {
 	return nodeRequest(fixture.trust, method, path, fingerprint, testNodeIDs[index])
 }
 
-// stubGateway is a gateway the trust can be opened against when a test is about
-// the trust's own files rather than about what it fronts: one node that answers
-// its control endpoint, at an address of its own.
 func stubGateway(t *testing.T) *gatewaycore.Gateway {
 	t.Helper()
 	root := t.TempDir()
@@ -237,8 +216,6 @@ func stubGateway(t *testing.T) *gatewaycore.Gateway {
 	return gateway
 }
 
-// nodeRequest is one request as a client sends it: the fingerprint of the
-// certificate the entrance verified, and the node it is for.
 func nodeRequest(service *Trust, method, path, fingerprint, nodeID string) *httptest.ResponseRecorder {
 	request := httptest.NewRequest(method, path, nil)
 	if fingerprint != "" {

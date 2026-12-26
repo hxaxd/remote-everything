@@ -40,11 +40,6 @@ func removeRoutingCookie(request *http.Request) {
 	}
 }
 
-// gatewayMessage answers a request that reached the node without an application
-// to serve it. The page is deliberately bare: a client that addresses a node
-// directly is not the way in — the gateway decides which application a request
-// is for and says so on the request it forwards — so this is a fallback, and it
-// looks like one rather than like an interface of its own.
 func gatewayMessage(writer http.ResponseWriter, status int, title, detail string) {
 	title = html.EscapeString(title)
 	detail = html.EscapeString(detail)
@@ -68,26 +63,22 @@ func (node *Node) gatewayHandler(writer http.ResponseWriter, request *http.Reque
 	target, _ := url.Parse(app.ProxyURL)
 	removeRoutingCookie(request)
 	proxysecurity.StripInternalHeaders(request.Header)
-	// Preserve the entrance Host across the node→app hop. Gateway already keeps the
-	// public/LAN Host; NewSingleHostReverseProxy would rewrite it to 127.0.0.1:port and
-	// break apps (e.g. KimiWeb) that compare Origin against Host for DNS rebinding.
 	inboundHost := request.Host
-	// Look up adapter for this app (nil if none configured)
-	node.adaptersMu.RLock()
-	adapter := node.adapters[app.ID]
-	node.adaptersMu.RUnlock()
+	node.processesMu.RLock()
+	process := node.processes[app.ID]
+	node.processesMu.RUnlock()
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(proxyRequest *httputil.ProxyRequest) {
 			proxyRequest.SetURL(target)
 			proxyRequest.Out.Host = inboundHost
-			if adapter != nil {
-				adapter.OnRequest(proxyRequest.Out, app.ID)
+			if process != nil {
+				process.adapter.OnRequest(proxyRequest.Out, app.ID)
 			}
 		},
 	}
-	if adapter != nil {
+	if process != nil {
 		proxy.ModifyResponse = func(resp *http.Response) error {
-			adapter.OnResponse(resp, app.ID)
+			process.adapter.OnResponse(resp, app.ID)
 			return nil
 		}
 	}

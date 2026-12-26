@@ -181,7 +181,6 @@ func (node *Node) readAppDefinition(path string) (AppDefinition, error) {
 	if err := jsonfile.Read(path, &app); err != nil {
 		return AppDefinition{}, err
 	}
-	// Auto-discover adapter.js alongside definition.json
 	adapterPath := filepath.Join(filepath.Dir(path), "adapter.js")
 	if adapterData, err := os.ReadFile(adapterPath); err == nil {
 		app.Adapter = string(adapterData)
@@ -205,10 +204,7 @@ func (node *Node) findApp(id string) (AppDefinition, error) {
 	return AppDefinition{}, os.ErrNotExist
 }
 
-// listedApp keeps adapter source out of app list output: an empty shadowing
-// field with the same JSON name dominates the embedded AppDefinition.Adapter
-// and omitempty drops it. A json:"-" field cannot do this — the encoder skips
-// such fields before resolving embedding, which would promote the embedded one.
+// An empty field shadows the embedded Adapter. A JSON ignore tag would expose it again.
 type listedApp struct {
 	AppDefinition
 	Adapter string `json:"adapter,omitempty"`
@@ -231,8 +227,6 @@ func (node *Node) listRegistry(output io.Writer) error {
 	return json.NewEncoder(output).Encode(listed)
 }
 
-// showAdapter writes the registered adapter source for one app, the explicit
-// way to read it from the CLI since app list keeps it out of its output.
 func (node *Node) showAdapter(id string, output io.Writer) error {
 	app, err := node.findApp(id)
 	if err != nil {
@@ -308,13 +302,6 @@ func (node *Node) removeApp(id string, output io.Writer) error {
 	if err := os.Remove(node.enabledPath(id)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	// Clean up adapter if present
-	node.adaptersMu.Lock()
-	if adapter := node.adapters[id]; adapter != nil {
-		adapter.OnStop(id)
-		delete(node.adapters, id)
-	}
-	node.adaptersMu.Unlock()
 	return json.NewEncoder(output).Encode(AppMutationResult{OK: true, Action: "remove", ID: id, Changed: changed})
 }
 

@@ -19,13 +19,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/**
- * Pairing, as two round trips with a restart-safe middle: redeem the invitation
- * for a credential, then be activated with it. The credential is in the vault
- * before anything is written about the connection, so what the client claims and
- * what it can do cannot disagree — and the staged file is what lets an
- * interrupted pairing be finished instead of burning the invitation.
- */
 class PairingService(
     private val vault: IdentityVault,
     private val transaction: SetupTransaction,
@@ -56,11 +49,6 @@ class PairingService(
         data class Failed(val code: ErrorCode?, val key: String? = null) : Outcome
     }
 
-    /**
-     * A pairing that was interrupted is finished from what it staged: the
-     * invitation is spent, but the device it created is still pending, and
-     * asking again with the same credential is how it is activated.
-     */
     suspend fun resume(origin: String? = null): Outcome? {
         val staged = transaction.load(origin) ?: return null
         return originLocks.getOrPut(staged.origin) { Mutex() }.withLock {
@@ -87,13 +75,7 @@ class PairingService(
 
     private suspend fun runLocked(invitation: SetupUri.Invitation, deviceName: String, run: Long): Outcome {
         val epoch = epochs[invitation.origin] ?: 0L
-        // A pairing whose redeem succeeded but whose activation did not is not
-        // redeemed again: the invitation is spent, a second redeem with a fresh
-        // password is answered invitation_denied, and finishing what the vault
-        // already holds is exactly what resume does. A staged setup for this
-        // origin is therefore finished, not paired over — unless its pending
-        // window has closed, in which case it is dropped and the server's own
-        // answer to a spent invitation is what the user sees.
+        // Redemption consumes the invitation. Retry activation with the staged credential while it remains valid.
         val stagedBefore = transaction.load(invitation.origin)
         if (stagedBefore != null && stagedBefore.origin == invitation.origin) {
             if (clock() < stagedBefore.pendingExpiresAtEpochMs) {
@@ -126,9 +108,6 @@ class PairingService(
             if (run != generation || (epochs[invitation.origin] ?: 0L) != epoch) return Outcome.Failed(ErrorCode.INVITATION_DENIED)
             stage(invitation, attempt.deviceName, password, pairing).also { attempts.remove(invitation.origin) }
         } catch (e: Pkcs12.InvalidCredential) {
-            // A credential that will not open is this client's fault to name, not
-            // the network's: the gateway answered, and what it answered was not a
-            // credential this device could take.
             return Outcome.Failed(null, MessageKeys.ERROR_CLIENT)
         } catch (e: CancellationException) {
             throw e
@@ -146,8 +125,6 @@ class PairingService(
     ): StagedSetup {
         val credential = Base64.getDecoder().decode(pairing.credential_pkcs12)
         val material = Pkcs12.load(credential, password)
-        // The fingerprint the gateway says the certificate has is not taken on
-        // faith: the one computed here is the one the client will match later.
         val fingerprint = Pkcs12.fingerprint(material.certificate)
         if (fingerprint != pairing.certificate_fingerprint.lowercase()) {
             throw Pkcs12.InvalidCredential("the credential is not the certificate that was promised")
@@ -200,8 +177,6 @@ class PairingService(
             )
         } catch (e: ClientError) {
             when (e.code) {
-                // Waiting for a human is not a failure: the staged setup stays and
-                // the client asks again, which is what pending_expires_at is for.
                 ErrorCode.APPROVAL_PENDING -> Outcome.ApprovalPending(staged.nodeName)
                 ErrorCode.INVITATION_DENIED, ErrorCode.INVITATION_EXPIRED, ErrorCode.UNAUTHORIZED,
                 ErrorCode.ACTIVATION_FAILED, ErrorCode.PAIRING_FAILED -> {
@@ -211,12 +186,8 @@ class PairingService(
                 else -> Outcome.ApprovalPending(staged.nodeName)
             }
         } catch (e: CancellationException) {
-            // Cancelling is a verdict of its own: the person left. Not a failure
-            // of the pairing, and not something to paint as one.
             throw e
         } catch (e: Exception) {
-            // A network that is down is not a verdict: keep the staged setup for
-            // the retry that a resumed launch or the wizard's next attempt makes.
             Outcome.ApprovalPending(staged.nodeName)
         }
     }
@@ -250,10 +221,6 @@ class PairingService(
         transaction.clear(staged.origin)
     }
 
-    /**
-     * Forgetting a gateway takes the pairing still staged for it: the staged
-     * setup of another gateway's pending pairing is not this one's to drop.
-     */
     fun discardStaged(origin: String): Boolean {
         attempts.remove(origin)
         epochs.compute(origin) { _, previous -> (previous ?: 0L) + 1L }
@@ -266,17 +233,11 @@ class PairingService(
         invitation.serverPin?.let { ServerPin(certFingerprint = it.certFingerprint, publicKeyPin = it.publicKeyPin) }
 
     companion object {
-        /**
-         * The password the credential is encrypted under: 32 random bytes in the
-         * one alphabet the gateway accepts. It stays in memory until the credential
-         * is staged, and an ambiguous retry uses the same value.
-         */
         fun randomCredentialPassword(): String {
             val bytes = ByteArray(32).also { SecureRandom().nextBytes(it) }
             return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
         }
 
-        /** RFC 3339 instants as the wire writes them; an unreadable one is no instant. */
         fun parseInstant(value: String): Long? = try {
             java.time.Instant.parse(value).toEpochMilli()
         } catch (e: Exception) {

@@ -6,7 +6,6 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-// Read version from clients/release.json — the single source of truth for all three platforms.
 val releaseJson = JsonSlurper().parse(file("../../release.json")) as Map<String, Any>
 val releaseVersionName = releaseJson["versionName"] as String
 val releaseBuildNumber = (releaseJson["buildNumber"] as Number).toInt()
@@ -89,7 +88,6 @@ dependencies {
     testImplementation(libs.junit)
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
-    // Test-only: the JDK has no public API for minting a certificate, and these
-    // tests are about what a credential must prove, not about the minting.
+    // These tests mint certificates with a provider available only on the test classpath.
     testImplementation(libs.bouncycastle.pkix)
 }

@@ -18,10 +18,6 @@ import (
 )
 
 const (
-	// SessionCookieName is the name this deployment owns and never issues: the
-	// browser binds a session to one host through the `__Host-` prefix, so the
-	// un-prefixed name is only ever something an application tried to write, and
-	// it is dropped rather than read.
 	SessionCookieName     = proxysecurity.WebSessionCookieName
 	HostSessionCookieName = proxysecurity.HostWebSessionCookieName
 	SessionHeaderName     = "X-Remote-Everything-Web-Token"
@@ -36,9 +32,6 @@ const (
 var validHex64 = regexp.MustCompile(`^[a-f0-9]{64}$`)
 var ErrUnauthorized = errors.New("unauthorized")
 
-// Session is one browser connection. All of its application origins share its
-// current access token. Unlock replaces that token; lock removes it.
-// Only hashes of the independent unlock and revocation credentials are stored.
 type Session struct {
 	Appearance  string `json:"-"`
 	Token       string `json:"token"`
@@ -108,8 +101,7 @@ func (m *SessionManager) saveLocked() error {
 	return jsonfile.Write(filepath.Join(m.root, sessionsFileName), sessionStore{Sessions: list}, 0600)
 }
 
-// Pair creates credentials with one fixed lifetime. Handoffs and unlocks cannot
-// extend it. Pairing the same browser again also retires its previous connection.
+// Pair replaces a browser's previous connection. Unlocking cannot extend the original expiry.
 func (m *SessionManager) Pair(fp, name string, ttl time.Duration) (Credentials, error) {
 	fp = strings.ToLower(strings.TrimSpace(fp))
 	if !validHex64.MatchString(fp) {
@@ -164,8 +156,7 @@ func (m *SessionManager) ValidateSession(token string) (Session, bool) {
 	return m.validateLocked(strings.TrimSpace(token))
 }
 
-// Acquire registers cancellation atomically with authorization. A lock cannot
-// miss a request between validation and registration, including upgraded streams.
+// Acquire registers cancellation under the authorization lock so revocation includes in-flight streams.
 func (m *SessionManager) Acquire(parent context.Context, token string) (Session, context.Context, func(), bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -203,9 +194,7 @@ func (m *SessionManager) cancelLocked(token string) {
 	}
 }
 
-// Revoke accepts a deny-only credential. It can never mint or authorize access.
-// Keeping it outside the encrypted vault allows revocation even after a reload
-// or when the user has forgotten the vault password. Repeated calls are safe.
+// Revoke accepts a deny-only credential kept outside the vault so a locked browser can revoke itself.
 func (m *SessionManager) Revoke(revokeToken string, logout bool) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -288,7 +277,6 @@ func (m *SessionManager) RedeemTicket(ticket string) (Session, bool) {
 	return m.validateLocked(rec.token)
 }
 
-// SetAppearance remembers the resolved control-page theme for this unlocked browser connection.
 func (m *SessionManager) SetAppearance(token, theme string) {
 	if theme != "dark" && theme != "light" {
 		return

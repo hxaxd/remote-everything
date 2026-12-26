@@ -63,8 +63,6 @@ sealed interface CatalogUiState {
     data class Failed(val code: ErrorCode?) : CatalogUiState
 }
 
-/** What a WebView needs to open one application: the origin, and what to pin it by. */
-
 data class AppUiState(
     val settings: Settings = Settings(),
     val identities: List<Identity> = emptyList(),
@@ -72,10 +70,10 @@ data class AppUiState(
     val refreshing: Boolean = false,
     val pairing: PairingUiState = PairingUiState.Idle,
     val catalog: CatalogUiState = CatalogUiState.Loading,
+    val controllingApps: Set<String> = emptySet(),
     val notice: Int? = null,
     val pendingSetups: List<com.remoteeverything.core.pairing.StagedSetup> = emptyList(),
     val checkingApprovals: Set<String> = emptySet(),
-    /** Per connection origin, why it is not answering — empty for one that answers. */
     val trouble: Map<String, LinkTrouble> = emptyMap(),
 )
 
@@ -88,12 +86,7 @@ sealed interface UpdateUiState {
     data object Unreachable : UpdateUiState
 }
 
-/**
- * The app's single dispatcher and view model facade: coordinates the controllers,
- * holds global lifecycle, resolves web targets, and publishes consolidated UI state.
- */
 class AppModel(application: Application) : AndroidViewModel(application) {
-
     private val repository = SettingsStore(application)
     private val vault: IdentityVault = AndroidKeyStoreIdentityVault()
     private val pool = GatewayClientPool()
@@ -102,8 +95,6 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     private val nodesController = NodesController(
         clientFactory = { identity -> pool.deviceClient(identity, vault) },
         cache = NodeCacheStore(File(application.filesDir, "nodes/cache.json")),
-        // A phone with nothing to send on fails every connection the same way, and
-        // saying so is more use than naming the first exception that came out.
         offline = { networkEnv.offline() },
         onPathChanged = { nodeId, origin, reachable ->
             nodes.value = nodes.value.map { node -> if (node.id != nodeId) node else node.copy(paths = node.paths.map { path ->
@@ -133,9 +124,6 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         nodesController = nodesController,
         currentNetworkKey = ::currentNetworkKey,
         currentIdentities = { repository.currentIdentities() },
-        // What one node looks like *now*: its paths carry the reachability of the
-        // last probe, and a screen holding yesterday's answer would hold a dead
-        // path (NodesController.refresh).
         currentNode = { id -> nodes.value.firstOrNull { node -> node.id == id } },
         onNotice = { notice.value = it },
     )
@@ -163,6 +151,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         .combine(pairingSession.checking) { current, checking -> current.copy(checkingApprovals = checking) }
         .combine(pairingSession.pending) { current, pending -> current.copy(pendingSetups = pending) }
         .combine(catalogController.catalog) { current, catalogState -> current.copy(catalog = catalogState) }
+        .combine(catalogController.controls) { current, apps -> current.copy(controllingApps = apps) }
         .combine(notice) { current, message -> current.copy(notice = message) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AppUiState())
 
@@ -177,16 +166,6 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         notice.value = null
     }
 
-    /**
-     * The phone changing networks is the phone asking a new question.
-     *
-     * A device that walks out of its Wi-Fi has not lost its machines: it has lost
-     * one way to them, and the other way is a tunnel it is still holding. Waiting
-     * for the next tick would leave the screen saying "offline" for a minute on a
-     * phone that is on the internet the whole time, so a change of network is
-     * answered at once: the list is read again and whatever node is on screen is
-     * asked again, which is also how the choice of path gets recomputed.
-     */
     private fun watchTheNetwork() {
         val manager = getApplication<Application>().getSystemService(ConnectivityManager::class.java)
             ?: return
@@ -202,8 +181,6 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     fun networkChanged() {
-        // The chosen path belongs to the network that is gone: it is retired here so
-        // the next look re-decides between what is left.
         nodes.value.forEach { node -> nodesController.dropChoice(node.id) }
         refreshNodes(force = true)
         catalogController.recheckNow()
@@ -221,9 +198,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshNodes(force: Boolean = false) {
         if (refreshing.value && !force) return
-        // A forced refresh preempts the refresh in flight, not the foreground
-        // loop: refreshJob is the periodic cadence, and canceling it would
-        // leave the phone without its tick until it next comes to the front.
+        // Cancel the current fetch only. The foreground refresh loop must survive a forced refresh.
         if (force) refreshInFlight?.cancel()
         refreshing.value = true
         val generation = ++refreshGeneration
@@ -250,13 +225,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Started when the app comes to the front and stopped when it leaves. */
     fun startForegroundRefresh() {
         pairingSession.foregroundChanged(true)
         if (refreshJob?.isActive == true) return
         refreshJob = viewModelScope.launch {
-            // Fresh on arrival, then on the cadence: the person who just came back
-            // did not wait a minute to see what changed while they were away.
             refreshNodes()
             while (true) {
                 delay(Cadence.nodeRefreshMs)
@@ -275,23 +247,12 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     fun currentNetworkKey(): String = networkEnv.currentKey()
 
-    /** The path a node is reached by right now, which is also what the row shows. */
     fun pathFor(node: Node): Path? = nodesController.pathFor(node, currentNetworkKey())
 
-    /** Which gateway a node is reached through right now; null when none answers. */
     fun originFor(node: Node): String? = nodesController.originFor(node, currentNetworkKey())
 
     fun statusOf(node: Node): NodeStatus = nodesController.statusOf(node, currentNetworkKey())
 
-    // --- pairing -------------------------------------------------------------
-
-    /**
-     * An invitation link waiting for the pair screen, as a one-shot event: the
-     * deep link stages it, the navigation observes it, and the pair screen
-     * consumes it. A plain field here was what re-opened the pair screen after
-     * every recreation — language switches included — with the last link
-     * filled in.
-     */
     private val mutablePendingInvitation = MutableStateFlow<String?>(null)
     val pendingInvitation: StateFlow<String?> = mutablePendingInvitation
 
@@ -313,22 +274,14 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     fun resetPairing() = pairingSession.resetPairing()
     fun beginPairing() = pairingSession.beginPairing()
 
-    /** A waiting device, asked about now rather than at the next poll. */
     fun resumePendingPairing(origin: String? = null) = pairingSession.resumePendingPairing(origin)
 
     fun abandonPending(origin: String) {
         pairingSession.forget(origin)
     }
 
-    // --- one node's applications --------------------------------------------
-
     fun watchNode(node: Node) = catalogController.watchNode(node)
 
-    /**
-     * A person asking again, from a screen that says something is unreachable: the
-     * node list is read again — the paths it carries are what a catalog is fetched
-     * through — and this node's catalog with it, now rather than at the next tick.
-     */
     fun retryNode(node: Node) {
         refreshNodes(force = true)
         val refresh = refreshInFlight
@@ -339,17 +292,6 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     fun control(node: Node, appId: String, start: Boolean) = catalogController.control(node, appId, start)
 
-    // --- connections ---------------------------------------------------------
-
-    /**
-     * The report a person copies out of a connection that will not answer.
-     *
-     * It is built here rather than on the screen because most of it is not on the
-     * screen: what the last few probes failed with, when this connection last
-     * answered, and which road each machine was reachable by. The strings come from
-     * the app's own locale (`LocaleHelper.wrap`), so the report reads the way the
-     * rest of the app does.
-     */
     fun troubleReport(identity: Identity): String {
         val trouble = nodesController.trouble.value[identity.origin] ?: return ""
         val context = LocaleHelper.wrap(getApplication())
@@ -394,9 +336,6 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date(at))
 
     fun forget(identity: Identity) {
-        // The pairing still staged for this gateway is part of what is being
-        // forgotten — its resume file and its approval polling go with the
-        // identity (behavior README: forgetting leaves no half-pairing).
         pairingSession.forget(identity.origin)
         viewModelScope.launch {
             pool.drop(identity.origin)
@@ -406,8 +345,6 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             refreshNodes(force = true)
         }
     }
-
-    // --- settings and updates ------------------------------------------------
 
     fun setLanguage(language: Language) {
         LocaleHelper.persistOverride(getApplication(), language)

@@ -31,13 +31,8 @@ import com.remoteeverything.core.model.MessageKeys
 import com.remoteeverything.core.setup.SetupUri
 import java.util.EnumSet
 
-/**
- * Full-window invitation scanner with close and light controls.
- * The same [SetupUri] parser validates camera results and pasted links.
- */
 @Suppress("DEPRECATION") // ZXing owns this Camera instance and serializes its parameter changes.
 class QrScanActivity : ComponentActivity() {
-
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(LocaleHelper.wrap(newBase))
     }
@@ -51,9 +46,6 @@ class QrScanActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-            // Reached without the permission the caller should have asked for: there
-            // is no preview to show and no code to read. The screen still goes
-            // through its whole lifecycle, so nothing below may assume a camera.
             finish()
             return
         }
@@ -83,11 +75,6 @@ class QrScanActivity : ComponentActivity() {
             override fun cameraClosed() = Unit
             override fun cameraError(error: Exception) { light.isEnabled = false }
         })
-        // The camera runs under the whole window — this build is edge-to-edge by
-        // default (the app targets a version where the system bars are overlays) —
-        // but the controls do not: a button under the status bar is a button the
-        // notification shade takes the touch for. The bars keep their insets, the
-        // picture keeps the whole screen.
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
             val bars = insets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
@@ -100,7 +87,6 @@ class QrScanActivity : ComponentActivity() {
         ViewCompat.requestApplyInsets(root)
     }
 
-    /** The way out, and the one light this screen has to offer. */
     private fun topBar(density: Float): View = FrameLayout(this).apply {
         addView(
             control(android.R.drawable.ic_menu_close_clear_cancel, getString(messageKey(MessageKeys.ACTION_BACK))) { finish() },
@@ -122,7 +108,6 @@ class QrScanActivity : ComponentActivity() {
         )
     }
 
-    /** What the code is for, and what to do when the code was something else. */
     private fun bottomBar(density: Float): View = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER_HORIZONTAL
@@ -159,8 +144,6 @@ class QrScanActivity : ComponentActivity() {
         setOnClickListener { onClick() }
     }
 
-    // --- the camera ------------------------------------------------------------
-
     override fun onResume() {
         super.onResume()
         if (!::preview.isInitialized) return
@@ -189,8 +172,7 @@ class QrScanActivity : ComponentActivity() {
     }
 
     private fun readTorchState() {
-        // Runs after the queued torch change on ZXing's camera thread. Reflect
-        // the camera's actual mode rather than assuming a tap was accepted.
+        // ZXing queues torch changes. Read back the hardware state on the camera thread.
         preview.changeCameraParameters { parameters ->
             val modes = parameters.supportedFlashModes.orEmpty()
             val supported = Camera.Parameters.FLASH_MODE_TORCH in modes || Camera.Parameters.FLASH_MODE_ON in modes
@@ -214,10 +196,6 @@ class QrScanActivity : ComponentActivity() {
             if (handled) return
             val text = result?.text?.trim().orEmpty()
             if (text.isEmpty()) return
-            // A code that is not an invitation is not an answer: the scan keeps
-            // looking, and the screen says why this one was passed over. (The
-            // decoder's own thread is not this screen's, so the words go through
-            // the main thread like every other view write.)
             val invitation = runCatching { SetupUri.parse(text) }.getOrNull()
             if (invitation == null) {
                 runOnUiThread {
@@ -238,15 +216,10 @@ class QrScanActivity : ComponentActivity() {
     companion object {
         const val ExtraCode = "code"
 
-        /**
-         * A scan, asked for as a result: the caller already made sure the camera
-         * may be opened, and gets back the string the field takes.
-         */
         fun intent(context: Context): Intent = Intent(context, QrScanActivity::class.java)
     }
 }
 
-// The camera is dark on every theme, so these are the screen's own colours.
 private val Accent = Color.parseColor("#8FB4DC")
 private val OnCamera = Color.parseColor("#F2F2F2")
 private val Danger = Color.parseColor("#E0A0A0")

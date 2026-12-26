@@ -1,21 +1,6 @@
 import Foundation
 
-/// The names of everything a client says. These names — not sentences, and not
-/// platform resources — are what the three clients agree on: each renders them
-/// in its own way, in its own languages, and `clients/behavior/fixtures` asserts
-/// that a given wire answer leads every client to the same name. A new refusal
-/// code, a new state, a new sentence: one name here, three renderings, or the
-/// behaviour test fails.
-///
-/// The names and the three mappings are the same in every client, spelled the
-/// same way (Kotlin `camelCase`, Swift `camelCase`, ArkTS `camelCase`).
-///
-/// Some seventeen of the constants below this client's screens never render;
-/// they exist so the three clients' one vocabulary stays complete, and a
-/// platform trimming the entries it does not use breaks the other two.
 enum MessageKeys {
-
-    // Node states
     static let NODE_CURRENT_LAN = "node.current_lan"
     static let NODE_CURRENT_TUNNEL = "node.current_tunnel"
     static let NODE_LAN = "node.lan"
@@ -24,20 +9,17 @@ enum MessageKeys {
     static let NODE_PENDING = "node.pending"
     static let NODE_UNKNOWN = "node.unknown"
 
-    // Application states
     static let APP_READY = "app.ready"
     static let APP_STARTING = "app.starting"
     static let APP_STOPPING = "app.stopping"
     static let APP_STOPPED = "app.stopped"
 
-    // Pairing
     static let PAIR_DENIED = "pair.denied"
     static let PAIR_EXPIRED = "pair.expired"
     static let PAIR_BAD_INVITATION = "pair.bad_invitation"
     static let PAIR_NETWORK = "pair.network"
     static let PAIR_GATEWAY_TROUBLE = "pair.gateway_trouble"
 
-    // Refusals
     static let ERROR_NODE_GONE = "error.node_gone"
     static let ERROR_BUSY = "error.busy"
     static let ERROR_APP_GONE = "error.app_gone"
@@ -49,12 +31,10 @@ enum MessageKeys {
     static let ERROR_CREDENTIAL_LOST = "error.credential_lost"
     static let ERROR_NODE_GONE_BODY = "error.node_gone_body"
 
-    // What a device is
     static let DEVICE_CATEGORY_DEFAULT = "device.category_default"
     static let DEVICE_CATEGORY_PHONE = "device.category_phone"
     static let DEVICE_CATEGORY_TABLET = "device.category_tablet"
 
-    // The report a person copies out of a connection that will not answer
     static let DIAG_ATTEMPTS = "diag.attempts"
     static let DIAG_CAUSE = "diag.cause"
     static let DIAG_CAUSE_BAD_ANSWER = "diag.cause_bad_answer"
@@ -74,7 +54,6 @@ enum MessageKeys {
     static let DIAG_SYSTEM = "diag.system"
     static let DIAG_TITLE = "diag.title"
 
-    // Screens
     static let APP_NAME = "app.name"
     static let APP_OPEN_FAILED = "app.open_failed"
     static let APPS_EMPTY_TITLE = "apps.empty_title"
@@ -164,7 +143,6 @@ enum MessageKeys {
     static let SETTINGS_PROTOCOL_VERSION = "settings.protocol_version"
     static let SETTINGS_DEVICE_NAME = "settings.device_name"
 
-    /// What a refusal code is called, wherever it arrived from.
     static func forError(_ code: ErrorCode) -> String {
         switch code {
         case .unauthorized, .nodeNotFound, .nodeRequired:
@@ -190,7 +168,6 @@ enum MessageKeys {
         }
     }
 
-    /// What a node's reachability is called, wherever it is shown.
     static func forNodeStatus(_ status: NodeStatus) -> String {
         switch status {
         case .onlineLan: return NODE_LAN
@@ -201,7 +178,6 @@ enum MessageKeys {
         }
     }
 
-    /// What an application's state is called, wherever it is shown.
     static func forAppState(_ state: AppState) -> String {
         switch state {
         case .ready: return APP_READY

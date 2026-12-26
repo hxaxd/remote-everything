@@ -16,13 +16,6 @@ import com.remoteeverything.core.store.WebAppPrefs
 import com.remoteeverything.core.store.WebOrientation
 import com.remoteeverything.core.store.WebUserAgent
 
-/**
- * The panel one application's back gesture opens: how the screen is held, how
- * the page introduces itself, a refresh, and the way out. It replaces the bar
- * that used to sit over the page — the screen belongs to the page now, and
- * everything the bar carried (a reload and a close, and nothing else) is here,
- * as two settings rows and two actions.
- */
 class WebPanelView(
     private val host: Context,
     private val palette: WebPalette,
@@ -32,7 +25,6 @@ class WebPanelView(
     private val onRefresh: () -> Unit,
     private val onExit: () -> Unit,
 ) {
-
     private val density = host.resources.displayMetrics.density
     private val largeText = host.resources.configuration.fontScale > 1.3f
 
@@ -172,10 +164,6 @@ class WebPanelView(
         if (chosen == orientation) return
         orientation = chosen
         orientationControl.select(chosen)
-        // The setting changes; the panel stays. Refresh and Exit are the two that
-        // finish something — a choice here is a choice a person may want to follow
-        // with another one, and a menu that closes under the hand is a menu that
-        // has to be reopened.
         onOrientation(chosen)
     }
 
@@ -186,7 +174,6 @@ class WebPanelView(
         onUserAgent(chosen)
     }
 
-    /** A row of choices where exactly one is filled in — the accent says which. */
     private inner class Segmented(
         private val options: List<Pair<String, Any>>,
         private val onChosen: (Any) -> Unit,

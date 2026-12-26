@@ -156,8 +156,6 @@ private final class PairingAndTimeoutProtocol: URLProtocol {
     override func stopLoading() { }
 }
 
-/// The vault's port, kept in memory: these tests are about pairing, and a
-/// simulator build without signing entitlements cannot reach the Keychain.
 final class InMemoryCredentialStorage: CredentialStorage {
     private var items: [String: (pkcs12: Data, password: String)] = [:]
     func store(alias: String, pkcs12: Data, password: String) throws { items[alias] = (pkcs12, password) }

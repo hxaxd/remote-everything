@@ -1,11 +1,13 @@
 package com.remoteeverything.app
 
+import com.remoteeverything.core.api.AppCode
 import com.remoteeverything.core.api.CatalogCode
 import com.remoteeverything.core.api.CatalogResponse
 import com.remoteeverything.core.api.ControlAction
 import com.remoteeverything.core.api.ControlCode
 import com.remoteeverything.core.api.ControlResponse
 import com.remoteeverything.core.api.GatewayClient
+import com.remoteeverything.core.model.AppState
 import com.remoteeverything.core.model.Node
 import com.remoteeverything.core.model.Path
 import kotlinx.coroutines.CompletableDeferred
@@ -13,6 +15,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -153,9 +156,13 @@ class CatalogControllerTest {
         } finally { scope.cancel() }
     }
 
-    private fun controller(scope: CoroutineScope, client: GatewayClient) = CatalogController(
+    private fun controller(
+        scope: CoroutineScope,
+        client: GatewayClient,
+        onNotice: (Int) -> Unit = {},
+    ) = CatalogController(
         scope, NodesController({ client }), { "wifi" }, { listOf(identity) },
-        { id -> if (id == a.id) a else b }, {},
+        { id -> if (id == a.id) a else b }, onNotice,
     )
 
     @Test fun `two applications settle independently and top level status needs no app object`() = runBlocking {
@@ -182,40 +189,88 @@ class CatalogControllerTest {
                     }
                 }
                 val c = controller(scope,client)
-                c.watchNode(a);c.control(a,"one",true);c.control(a,"two",true)
+                c.watchNode(a)
+                c.control(a, "one", true)
+                c.control(a, "two", true)
+                c.control(a, "one", true)
                 requested.values.forEach { it.await() }
+                assertEquals(setOf("one", "two"), c.controls.value)
                 pending.getValue("one").complete(ControlResponse(true,ControlAction.STATUS,true,true,true,ControlCode.READY))
                 kotlinx.coroutines.yield()
                 val apps = (c.catalog.value as CatalogUiState.Ready).apps
-                assertEquals(com.remoteeverything.core.model.AppState.READY,apps.first { it.id == "one" }.code)
-                assertEquals(com.remoteeverything.core.model.AppState.STARTING,apps.first { it.id == "two" }.code)
+                assertEquals(AppState.READY,apps.first { it.id == "one" }.code)
+                assertEquals(AppState.STARTING,apps.first { it.id == "two" }.code)
+                assertEquals(setOf("two"), c.controls.value)
                 pending.getValue("two").complete(ControlResponse(true,ControlAction.STATUS,true,true,true,ControlCode.READY))
                 kotlinx.coroutines.yield()
-                assertEquals(2,commands)
+                assertEquals(emptySet<String>(), c.controls.value)
+                assertEquals(2, commands)
             } finally { scope.cancel() }
         }
     }
 
-    @Test fun `a lost command reply is reconciled with reads without repeating the command`() = runBlocking {
-        withTimeout(10_000) {
-            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-            try {
-                var commands = 0
-                var reads = 0
-                val polled = CompletableDeferred<Unit>()
-                val client = object : ControllerClient(origin) {
-                    override suspend fun catalog(nodeId:String) = controllerCatalog("A")
-                    override suspend fun start(nodeId:String,appId:String):ControlResponse { commands++;throw java.io.IOException("reply lost") }
-                    override suspend fun status(nodeId:String,appId:String):ControlResponse {
-                        if (++reads > 1) polled.complete(Unit)
-                        return ControlResponse(true,ControlAction.STATUS,true,true,true,ControlCode.READY)
-                    }
+    @Test
+    fun `lost start reply is silent when the app is running`() = lostStartReply(running = true)
+
+    @Test
+    fun `lost start reply reports failure only after the app is confirmed stopped`() = lostStartReply(running = false)
+
+    private fun lostStartReply(running: Boolean) = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val notices = mutableListOf<Int>()
+            val result = CompletableDeferred<ControlResponse>()
+            var commands = 0
+            val client = object : ControllerClient(origin) {
+                override suspend fun catalog(nodeId: String) =
+                    controllerCatalog("A", if (commands > 0 && running) AppCode.READY else AppCode.STOPPED)
+
+                override suspend fun start(nodeId: String, appId: String): ControlResponse {
+                    commands++
+                    throw java.io.IOException("reply lost")
                 }
-                val c = controller(scope,client);c.watchNode(a);c.control(a,"dsh",true)
-                polled.await();kotlinx.coroutines.yield()
-                assertEquals(1,commands);assertTrue(reads >= 2)
-                assertEquals("A",readyName(c))
-            } finally { scope.cancel() }
+
+                override suspend fun status(nodeId: String, appId: String): ControlResponse {
+                    if (commands == 0) return ControlResponse(true, ControlAction.STATUS, true, false, false, ControlCode.STOPPED)
+                    return result.await()
+                }
+            }
+            val controller = controller(scope, client) { notices.add(it) }
+            controller.watchNode(a)
+            controller.control(a, "dsh", true)
+            assertTrue(notices.isEmpty())
+            assertTrue("dsh" in controller.controls.value)
+            val code = if (running) ControlCode.READY else ControlCode.STOPPED
+            result.complete(ControlResponse(true, ControlAction.STATUS, true, running, running, code))
+            withTimeout(5_000) { controller.controls.first { it.isEmpty() } }
+            assertEquals(1, commands)
+            assertEquals(if (running) emptyList() else listOf(R.string.error_control_failed), notices)
+            val app = (controller.catalog.value as CatalogUiState.Ready).apps.single()
+            assertEquals(if (running) AppState.READY else AppState.STOPPED, app.code)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `a rejected start reports failure without waiting for a stop or timeout`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val notices = mutableListOf<Int>()
+            val client = object : ControllerClient(origin) {
+                override suspend fun catalog(nodeId: String) = controllerCatalog("A", AppCode.STOPPED)
+                override suspend fun status(nodeId: String, appId: String) =
+                    ControlResponse(true, ControlAction.STATUS, true, false, false, ControlCode.STOPPED)
+                override suspend fun start(nodeId: String, appId: String) =
+                    ControlResponse(false, ControlAction.START, true, false, false, ControlCode.STATE_UPDATE_FAILED)
+            }
+            val controller = controller(scope, client) { notices.add(it) }
+            controller.watchNode(a)
+            controller.control(a, "dsh", true)
+            assertEquals(listOf(R.string.error_control_failed), notices)
+            assertTrue(controller.controls.value.isEmpty())
+        } finally {
+            scope.cancel()
         }
     }
 

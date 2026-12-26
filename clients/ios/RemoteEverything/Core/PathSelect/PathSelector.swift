@@ -1,12 +1,6 @@
 import Foundation
 
-/// Choosing a road without asking anybody (ui-contract §4). Among the paths that
-/// answered, a private address wins — it is the LAN, and it is faster by
-/// construction. Among equals, the one that answered fastest wins. The choice is
-/// remembered per network and never shown as a control: the only thing the UI
-/// says is "LAN" or "Tunnel".
 enum PathSelector {
-
     static func choose(_ paths: [Path]) -> Path? {
         let reachable = paths.filter { $0.reachable == true }
         return reachable.min { left, right in
@@ -18,10 +12,7 @@ enum PathSelector {
         }
     }
 
-    /// The remembered choice, retired when the network changes or when the path
-    /// it names is no longer reachable.
     final class Cache {
-
         private var networkKey: String?
         private var choices: [String: Path] = [:]
 
@@ -41,23 +32,17 @@ enum PathSelector {
             case (let best?, nil):
                 chosen = best
             case (let best?, let remembered?):
-                // Remembering is what keeps a poll from flapping between two
-                // tunnels; it is not a reason to keep going out to the internet
-                // after the phone has walked into the same room as the gateway.
+                // Keep a stable route between polls, but let a newly reachable LAN route take priority.
                 chosen = remembered.isPrivate == best.isPrivate ? remembered : best
             }
             if let chosen { choices[node.id] = chosen } else { _ = choices.removeValue(forKey: node.id) }
             return chosen
         }
 
-        /// The path a request should go down now: the remembered one, or the
-        /// best one there is.
         func preferred(node: Node, networkKey: String) -> Path? {
             resolve(node: node, networkKey: networkKey)
         }
 
-        /// Retires one node's choice: used when a request failed on the path it
-        /// chose, so the next attempt tries the next best.
         func invalidate(nodeID: String) {
             _ = choices.removeValue(forKey: nodeID)
         }

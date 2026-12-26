@@ -1,9 +1,5 @@
 import SwiftUI
 
-/// The small pieces every screen is made of. They exist so that a radius, a
-/// hairline or a badge colour is spelled once.
-
-/// A light banner at the top of a screen: the "轻提示" of ui-contract §3.
 struct NoticeBanner: View {
     let notice: Notice
     let onDismiss: () -> Void
@@ -32,8 +28,6 @@ struct NoticeBanner: View {
     }
 }
 
-/// Text in a semantic colour over the same colour at 12%/20% — the badge rule of
-/// style.md §2.
 struct StatusBadge: View {
     let text: String
     let color: Color
@@ -51,7 +45,6 @@ struct StatusBadge: View {
     }
 }
 
-/// The only thing said about which road a node is reached by.
 struct PathLabel: View {
     let isPrivate: Bool
 
@@ -65,13 +58,7 @@ struct PathLabel: View {
     }
 }
 
-/// The ways in this phone has to one machine: a local link, a link over the tunnel,
-/// or both — each a dot and a word, with the one it would actually take standing
-/// out and the other left quiet. Two links is the ordinary state of a phone that
-/// paired over the internet and later met the gateway at home, and seeing both is
-/// how a person knows that losing one of them is not losing the machine.
 struct LinkDots: View {
-
     let paths: [Path]
     let inUse: Path?
 
@@ -102,7 +89,6 @@ struct LinkDots: View {
     }
 }
 
-/// An application's emoji over its own accent, as a 12-point rounded square.
 struct AppIconTile: View {
     let icon: String
     let accent: Color?
@@ -127,7 +113,6 @@ struct AppIconTile: View {
     }
 }
 
-/// A status light: a dot in the row's semantic colour.
 struct StatusDot: View {
     let color: Color
 
@@ -138,7 +123,6 @@ struct StatusDot: View {
     }
 }
 
-/// The 0.5 pt line that separates rows, instead of a shadow.
 struct Hairline: View {
     @Environment(\.colorScheme) private var colorScheme
 
@@ -149,7 +133,6 @@ struct Hairline: View {
     }
 }
 
-/// A thin line that means "working", never a gesture indicator (pitfalls §5).
 struct LoadingLine: View {
     @Environment(\.colorScheme) private var colorScheme
 
@@ -163,13 +146,8 @@ struct LoadingLine: View {
     }
 }
 
-/// S0's shape: one sentence about what is going on, one about what to do, and
-/// one button. The other clients draw exactly these three lines; an illustration
-/// here made iOS the odd one out.
 struct EmptyStateView: View {
     let title: String
-    // Not `body`: a stored property of a View may not be named for the one the
-    // protocol already asks for.
     let message: String
     let actionTitle: String
     let action: () -> Void
@@ -204,8 +182,6 @@ struct EmptyStateView: View {
     }
 }
 
-/// A whole-page answer that is not an error: S3's offline page and S4's failure
-/// page both use it.
 struct MessagePage: View {
     let title: String
     let message: String?
@@ -249,15 +225,9 @@ struct MessagePage: View {
     }
 }
 
-/// A surface that carries iOS 26's glass where it exists, and a material of the
-/// same weight where it does not, so cards and notices keep one visual language
-/// across the versions this app supports.
 struct GlassPanel: ViewModifier {
     var cornerRadius: CGFloat = 14
     var tint: Color?
-    /// `glassEffect` draws its own highlight edge, which on light surfaces reads
-    /// as a white frame. Controls that want a calm surface ask for no stroke and
-    /// get the material without the highlight.
     var stroked: Bool = true
 
     @Environment(\.colorScheme) private var colorScheme
@@ -275,9 +245,6 @@ struct GlassPanel: ViewModifier {
                             if let tint { shape.fill(tint) }
                         }
                         .overlay {
-                            // A glass surface catches light. The highlight is a
-                            // gradient inside the shape, not an edge stroke, so
-                            // it reads as a surface instead of a white frame.
                             shape.fill(
                                 LinearGradient(
                                     colors: [Color.white.opacity(0.24), Color.white.opacity(0.04), Color.black.opacity(0.03)],
@@ -303,10 +270,7 @@ extension View {
     }
 }
 
-/// Puts the appearance on the window instead of asking each view. SwiftUI's
-/// preferredColorScheme leaves the sheet and parts of the chrome a beat behind,
-/// and reverting it to nil (follow the system) does not always take; the window
-/// switches everything at once, and `unspecified` is the system again.
+// Apply the style to the window so presented sheets also follow a return to system appearance.
 struct WindowInterfaceStyle: UIViewRepresentable {
     let style: UIUserInterfaceStyle
 
@@ -327,11 +291,7 @@ private struct PullOffsetKey: PreferenceKey {
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
 
-/// Pull to refresh, with the indicator behind the content instead of floating
-/// over it, and a shorter pull than the system asks for. The toolbar's refresh
-/// goes through the same state, so a tap plays the same animation a pull does.
 struct PullRefresh<Content: View>: View {
-
     let isRefreshing: Bool
     let onRefresh: () -> Void
     var threshold: CGFloat = 44
@@ -359,9 +319,7 @@ struct PullRefresh<Content: View>: View {
         .animation(.spring(response: 0.3, dampingFraction: 0.86), value: isRefreshing)
         .animation(.interactiveSpring(response: 0.24, dampingFraction: 0.9), value: pull)
         .onChange(of: isRefreshing) { _, refreshing in
-            // The pull is frozen while the refresh runs; if a scroll happens in
-            // that window the frozen value would outlive the refresh and leave
-            // the indicator standing. The end of a refresh is a clean slate.
+            // Scrolling during refresh can leave the frozen pull distance above zero.
             if !refreshing {
                 pull = 0
                 armed = false
@@ -419,9 +377,6 @@ struct PullRefresh<Content: View>: View {
     }
 }
 
-/// The one action button: a glass surface tinted with the accent, the label in
-/// the primary ink. A solid accent fill is the system's blue by another name and
-/// reads as a different product next to the scan action.
 struct ActionButtonStyle: ButtonStyle {
     var height: CGFloat = 48
 

@@ -1,8 +1,6 @@
 import XCTest
 
-/// Node list, application control and path fallback against the live topology.
 final class NodeAcceptanceUITests: XCTestCase {
-
     private var app: XCUIApplication!
     private var nodeName = "macbook-swipe"
     private var alternateName = "macbook-approval"
@@ -100,7 +98,6 @@ final class NodeAcceptanceUITests: XCTestCase {
         capture("n03-fallback")
     }
 
-
     func testOfflineNodeShowsRetry() throws {
         app.launch()
         let node = app.staticTexts["node-b"]
@@ -123,8 +120,6 @@ final class NodeAcceptanceUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["FIXTURE-B-READY"].waitForExistence(timeout: 40), "the recovered node could not open its application")
         capture("t06-recovered-node")
     }
-
-    // MARK: - Helpers
 
     private func openNode() {
         app.launch()

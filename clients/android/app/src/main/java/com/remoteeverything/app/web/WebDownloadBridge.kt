@@ -23,35 +23,17 @@ import java.io.ByteArrayOutputStream
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
-/**
- * What a page's "download" becomes here. Three shapes arrive:
- *
- *  * http(s): fetched by the gateway's own TLS client — the application sits
- *    behind a device certificate, so the system download manager could never
- *    fetch it — with the WebView's cookies riding along, and landed in the
- *    public Downloads collection.
- *  * blob:/data:: no server is involved at all; the page holds the bytes.
- *    A small script streams them out through [blobBridge] in chunks.
- *
- * Anything saved is announced twice: a toast now, and a notification that names
- * the file, the folder it landed in and the tap that opens it — the receipt the
- * system downloader would have left. A failure says so rather than vanishing,
- * which is how a download that never started used to look.
- */
+// The system downloader lacks the gateway credential and the WebView’s cookies.
 class WebDownloadBridge(
     context: Context,
     private val gatewayOrigin: String,
     private val clientProvider: () -> OkHttpClient?,
     private val cookieManager: CookieManager,
 ) {
-
-    // The application, not the screen: a file that a person asked for keeps coming
-    // after the page they started it from is gone.
     private val context: Context = context.applicationContext
 
     private val notice = WebDownloadNotice(context)
 
-    /** A download from outside the gateway: system trust, no device certificate. */
     private val plainTransport: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(600, TimeUnit.SECONDS)
@@ -59,10 +41,8 @@ class WebDownloadBridge(
         .followSslRedirects(true)
         .build()
 
-    /** A download outlives the screen that started it: it ends with the process. */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    /** The JavascriptInterface the blob streaming script talks to. */
     val blobBridge = BlobBridge()
 
     private val blobs = java.util.concurrent.ConcurrentHashMap<String, BlobSink>()
@@ -81,14 +61,7 @@ class WebDownloadBridge(
         }
     }
 
-    // --- http(s) --------------------------------------------------------------
-
     private fun downloadHttp(url: String, userAgent: String, contentDisposition: String?, mimetype: String?) {
-        // A file from the gateway itself needs the device certificate to fetch; a
-        // file from anywhere else — a CDN, an object store the page points at —
-        // is fetched without it, because the credential is this gateway's and this
-        // gateway's only, and a host outside it that asks for it is refused rather
-        // than loaned it.
         val client = ScopedDownload(gatewayOrigin, clientProvider, plainTransport,
             cookieManager::getCookie, cookieManager::setCookie)
         val name = fileName(url, contentDisposition, mimetype)
@@ -107,15 +80,11 @@ class WebDownloadBridge(
         }
     }
 
-    // --- blob: ----------------------------------------------------------------
-
     private fun downloadBlob(view: WebView, url: String, contentDisposition: String?, mimetype: String?) {
         val token = UUID.randomUUID().toString()
         val name = fileName(null, contentDisposition, mimetype)
         blobs[token] = BlobSink(name, mimetype ?: "application/octet-stream", ByteArrayOutputStream())
-        // The blob only lives in the page's context, so the page itself reads
-        // it and hands the bytes over in base64 chunks small enough for the
-        // interface's string channel.
+        // Only the originating page can read its blob URL. Keep each message below the bridge limit.
         val script = """
             (async () => {
               const b64 = (bytes) => {
@@ -174,8 +143,6 @@ class WebDownloadBridge(
         }
     }
 
-    // --- data: ------------------------------------------------------------------
-
     private fun downloadData(url: String, contentDisposition: String?, mimetype: String?) {
         val comma = url.indexOf(',')
         val header = if (comma >= 5) url.substring(5, comma) else ""
@@ -200,15 +167,8 @@ class WebDownloadBridge(
         }
     }
 
-    // --- shared -------------------------------------------------------------------
-
-    /** A file that landed, with what it takes to open it again. */
     private class Saved(val uri: Uri, val mime: String)
 
-    /**
-     * The path is spelled the way the phone's own Downloads folder is spelled in
-     * this language, because that is the folder the person will go looking in.
-     */
     private fun announce(name: String, saved: Saved?) {
         if (saved == null) {
             toast(R.string.web_download_failed)
@@ -236,8 +196,6 @@ class WebDownloadBridge(
     }
 
     private fun fileName(url: String?, contentDisposition: String?, mimetype: String?): String {
-        // The disposition is the name the page meant; a blob or data URL has no
-        // path to guess from, so it comes first.
         val fromDisposition = contentDisposition?.let {
             Regex("""filename\*?=(?:UTF-8''|"?)([^";]+)""").find(it)?.groupValues?.get(1)?.let { raw -> Uri.decode(raw) }
         }
@@ -247,8 +205,7 @@ class WebDownloadBridge(
         val withExtension = if (!guessed.contains('.') && !mimetype.isNullOrBlank()) {
             MimeTypeMap.getSingleton().getExtensionFromMimeType(mimetype)?.let { "$guessed.$it" } ?: guessed
         } else guessed
-        // A name is a name, not a path: nothing the page says may climb out of Downloads.
-                return withExtension.replace(Regex("[\\/:*?\"<>|\u0000-\u001F]"), "_").takeLast(120).ifBlank { "download" }
+        return withExtension.replace(Regex("[\\/:*?\"<>|\u0000-\u001F]"), "_").takeLast(120).ifBlank { "download" }
     }
 
     private fun jsonString(value: String): String =

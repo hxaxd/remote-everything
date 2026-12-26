@@ -2,17 +2,7 @@ import SwiftUI
 import UIKit
 import WebKit
 
-/// S4: one application, full screen, in a WebView the gateway can ask for a
-/// client certificate from.
-///
-/// Website data is persisted separately for each gateway and node application.
-///
-/// The screen belongs to the page: no title bar, no status bar, and everything a
-/// chrome would carry waits behind the back gesture in `WebPanelView` — how the
-/// screen is held, how the page introduces itself, a reload, and the way out.
-/// Those two choices are per application and outlive the visit.
 struct WebScreen: View {
-
     let nodeID: String
     let appID: String
     let appName: String
@@ -81,8 +71,6 @@ struct WebScreen: View {
         }
         .onDisappear {
             resolveRequest += 1
-            // The next screen is not this application: the orientation goes back
-            // to the system's, and the notice task has nothing left to say.
             OrientationLock.shared.release()
             noticeTask?.cancel()
             noticeTask = nil
@@ -113,9 +101,6 @@ struct WebScreen: View {
                 } else if isResolving {
                     loadingPage(theme)
                 } else if handle.phase == .loading {
-                    // A page that is still coming up, or an application the
-                    // node is still starting: a thin line says so instead of
-                    // a blank screen.
                     LoadingLine()
                         .padding(.top, Theme.gapS)
                 }
@@ -147,9 +132,6 @@ struct WebScreen: View {
         )
     }
 
-    /// The way back: a swipe from the screen's edge, from anywhere on it, which
-    /// is the gesture people already have in their hands. It opens the panel
-    /// rather than leaving — leaving is the panel's decision.
     private var backGesture: some Gesture {
         DragGesture(minimumDistance: 12)
             .onChanged { value in
@@ -160,9 +142,6 @@ struct WebScreen: View {
             }
     }
 
-    // The setting changes; the panel stays. Refresh and Exit are the two that finish
-    // something — a choice here is a choice a person may want to follow with another
-    // one, and a menu that closes under the hand is a menu that has to be reopened.
     private func choose(_ orientation: WebOrientation) {
         prefs.orientation = orientation
         store.saveWebAppPrefs(prefs, for: appKey)
@@ -193,8 +172,6 @@ struct WebScreen: View {
         }
     }
 
-    /// Every retry starts from the open request: the address is asked for again
-    /// rather than remembered, which is what the contract asks for.
     private func resolve(manual: Bool = true) async {
         resolveRequest += 1
         let request = resolveRequest

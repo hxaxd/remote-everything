@@ -88,7 +88,6 @@ fun PairScreen(vm: AppModel, onBack: () -> Unit, embedded: Boolean = false) {
         }
     }
 
-    // P0-1: Finish pairing immediately upon success and navigate back
     LaunchedEffect(state.pairing) {
         if (state.pairing is PairingUiState.Success) {
             input = ""
@@ -97,10 +96,6 @@ fun PairScreen(vm: AppModel, onBack: () -> Unit, embedded: Boolean = false) {
         }
     }
 
-    // The camera screen is this app's own ([QrScanActivity]) rather than the
-    // scanning library's stock activity: it stands up, it is drawn in this app's
-    // colours, and it refuses a code that is not an invitation instead of handing
-    // it to the field as a puzzle.
     val scanLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
     ) { result ->
@@ -112,8 +107,6 @@ fun PairScreen(vm: AppModel, onBack: () -> Unit, embedded: Boolean = false) {
     }
     val startScan = { scanLauncher.launch(QrScanActivity.intent(context)) }
 
-    // Read while composing: the refusal is shown from a callback, and a string read
-    // off the context there is one a language change would never recompose.
     val scanDenied = l10n(MessageKeys.PAIR_SCAN_DENIED)
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -129,8 +122,6 @@ fun PairScreen(vm: AppModel, onBack: () -> Unit, embedded: Boolean = false) {
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        // Beside the list, the surrounding layout has taken the system insets
-        // already: taking them here too would double the bars above and below.
         contentWindowInsets = if (embedded) WindowInsets(0, 0, 0, 0) else ScaffoldDefaults.contentWindowInsets,
         topBar = {
             TopAppBar(
@@ -205,16 +196,11 @@ fun PairScreen(vm: AppModel, onBack: () -> Unit, embedded: Boolean = false) {
                 }
 
                 else -> {
-                    // A pasted invitation is a long line, and this screen is not
-                    // allowed to grow with it: the field stops at a few lines and
-                    // scrolls inside itself, and the whole column scrolls, so the
-                    // button that finishes the job is always on screen.
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .verticalScroll(rememberScrollState()),
                     ) {
-                    // P1-1: Prominent scan button
                     Button(
                         onClick = {
                             val hasCam = ContextCompat.checkSelfPermission(
@@ -244,9 +230,6 @@ fun PairScreen(vm: AppModel, onBack: () -> Unit, embedded: Boolean = false) {
                             }
                         },
                         minLines = 2,
-                        // An invitation URI is three hundred-odd characters: the
-                        // field shows a few lines of it and scrolls, rather than
-                        // pushing everything below it off the screen.
                         maxLines = 3,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -302,10 +285,5 @@ fun PairScreen(vm: AppModel, onBack: () -> Unit, embedded: Boolean = false) {
     }
 }
 
-/**
- * What a refusal means to the person holding the phone: the contract's name for
- * it, which is the one the fixtures pin. A failure below the protocol (nothing
- * answered at all) is the network's name.
- */
 private fun pairingFailureKey(code: ErrorCode?): String =
     if (code == null) MessageKeys.ERROR_NETWORK else MessageKeys.forError(code)

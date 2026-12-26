@@ -15,10 +15,6 @@ import (
 	"github.com/hxaxd/remote-everything/internal/node/nodecore"
 )
 
-// init records the gateway itself: its identity, its origin, its listeners and the
-// material its own tunnel and the 443 entrance in front of it read. What it does
-// not create is a node: a node is added afterwards, one at a time, because each one
-// is handed over to a machine of its own.
 func TestInitializePublicState(t *testing.T) {
 	root := t.TempDir()
 	first, err := initializePublicState(root, "https://remote.example.com")
@@ -48,8 +44,6 @@ func TestInitializePublicState(t *testing.T) {
 		}
 		seen[address] = true
 	}
-	// The gateway keeps what the tunnel server and the 443 entrance on its own
-	// machine read; a tunnel agent's identity travels with the node it belongs to.
 	for _, path := range []string{first.TunnelCAFile, first.FRPSTokenFile, gatewaycore.NodeTokenPath(root, strings.Repeat("11", 32)), devicecore.IssuerCertPath(root)} {
 		if path == gatewaycore.NodeTokenPath(root, strings.Repeat("11", 32)) {
 			if _, err := os.Stat(path); !os.IsNotExist(err) {
@@ -88,9 +82,6 @@ func TestInitializePublicState(t *testing.T) {
 	}
 }
 
-// Adding a node records where this gateway reaches it and hands that machine the
-// identity bundle it binds this gateway with, which is the whole of what an
-// operator carries across.
 func TestAddPublicNodeDeliversOneNode(t *testing.T) {
 	root := t.TempDir()
 	gateway, err := initializePublicState(root, "https://remote.example.com")
@@ -106,8 +97,6 @@ func TestAddPublicNodeDeliversOneNode(t *testing.T) {
 	if !added.OK || added.NodeID != nodeID || added.NodeName != "Desk" || added.NodeBootstrap != filepath.Clean(bundleRoot) || !added.RestartRequired {
 		t.Fatalf("unexpected node result: %+v", added)
 	}
-	// Where this gateway reaches the node is a loopback port of its own tunnel, and
-	// the port in it is what that machine's tunnel agent has to publish.
 	if !netaddr.ValidLoopback(added.NodeAddress) {
 		t.Fatalf("the node is at %q", added.NodeAddress)
 	}
@@ -122,8 +111,6 @@ func TestAddPublicNodeDeliversOneNode(t *testing.T) {
 	if len(added.TunnelClientFingerprint) != 64 {
 		t.Fatalf("the issued client identity was not reported: %+v", added)
 	}
-	// The node imports the bundle with binding add, and what it holds is the token
-	// this gateway minted for that node and no other.
 	bundle, err := deploymentbootstrap.ReadNodeBundle(bundleRoot)
 	if err != nil {
 		t.Fatal(err)
@@ -143,14 +130,10 @@ func TestAddPublicNodeDeliversOneNode(t *testing.T) {
 	if err != nil || len(nodeState.Bindings) != 1 || nodeState.Bindings[0].InstallationID != gateway.InstallationID {
 		t.Fatalf("node did not import the gateway binding: %+v %v", nodeState, err)
 	}
-	// The node is bound by identity alone: it holds its own binding and nothing of
-	// the material the tunnel agent on its machine runs on.
 	bindingEntries := entryNames(t, filepath.Join(nodeRoot, "bindings", nodeState.Bindings[0].InstallationID))
 	if len(bindingEntries) != 1 || bindingEntries[0] != "control-token" {
 		t.Fatalf("node binding holds %v, want only control-token", bindingEntries)
 	}
-	// Adding one more node gives it an address of its own, and the gateway is now
-	// one that can be opened.
 	other, err := addPublicNode(root, "Laptop", strings.Repeat("22", 32), "", filepath.Join(t.TempDir(), "bundle"))
 	if err != nil {
 		t.Fatal(err)
@@ -165,8 +148,6 @@ func TestAddPublicNodeDeliversOneNode(t *testing.T) {
 	if len(service.State().Nodes) != 2 {
 		t.Fatalf("the gateway serves %+v", service.State().Nodes)
 	}
-	// Renewing the tunnel identity rotates what the tunnel agent authenticates with
-	// and keeps the CA: only that agent has to be pointed at the new files.
 	renewal, err := renewTunnelIdentity(root, bundleRoot)
 	if err != nil {
 		t.Fatal(err)
@@ -178,16 +159,12 @@ func TestAddPublicNodeDeliversOneNode(t *testing.T) {
 	if unchanged, err := os.ReadFile(renewal.TunnelCAFile); err != nil || !bytes.Equal(unchanged, mustRead(t, filepath.Join(root, tunnelbootstrap.TunnelCACertName))) {
 		t.Fatalf("renewal changed the tunnel CA: %v", err)
 	}
-	// The node keeps the binding it already had.
 	unchangedNode, err := nodecore.LoadState(nodeRoot)
 	if err != nil || len(unchangedNode.Bindings) != 1 || unchangedNode.Bindings[0] != nodeState.Bindings[0] {
 		t.Fatalf("tunnel renewal changed the node binding: %+v %v", unchangedNode.Bindings, err)
 	}
 }
 
-// Port repair moves every port this gateway owns — its listeners and each node's
-// tunnel port — and keeps every identity: the node ids and names stay, so a frpc
-// configuration keeps its name and only the port moves.
 func TestRepairPublicPortsMovesPortsAndKeepsIdentities(t *testing.T) {
 	root := t.TempDir()
 	if _, err := initializePublicState(root, "https://remote.example.com"); err != nil {
@@ -234,9 +211,6 @@ func TestRepairPublicPortsMovesPortsAndKeepsIdentities(t *testing.T) {
 	}
 }
 
-// Taking a node out of the gateway takes everything of it with it: the state stops
-// serving it, its control token is gone so a machine added again is given a new
-// one, and no device is left holding a machine that is not there.
 func TestRemovePublicNodeForgetsTheNodeEntirely(t *testing.T) {
 	root := t.TempDir()
 	if _, err := initializePublicState(root, "https://remote.example.com"); err != nil {
@@ -275,7 +249,6 @@ func TestRemovePublicNodeForgetsTheNodeEntirely(t *testing.T) {
 	if _, err := removePublicNode(root, "Desk"); err == nil {
 		t.Fatal("removing a node this gateway does not serve was accepted")
 	}
-	// A node is named by its id just as well: that is what a script has.
 	if _, err := removePublicNode(root, second); err != nil {
 		t.Fatal(err)
 	}
@@ -284,9 +257,6 @@ func TestRemovePublicNodeForgetsTheNodeEntirely(t *testing.T) {
 	}
 }
 
-// Replacing a control token replaces the token and nothing else, and the
-// replacement is delivered: the same node, a new token in the bundle that machine
-// imports, until it does so answering this gateway only after it is restarted.
 func TestRenewPublicNodeTokenReplacesTheTokenAndDeliversIt(t *testing.T) {
 	root := t.TempDir()
 	if _, err := initializePublicState(root, "https://remote.example.com"); err != nil {
@@ -316,7 +286,6 @@ func TestRenewPublicNodeTokenReplacesTheTokenAndDeliversIt(t *testing.T) {
 	if err != nil || bundle.ControlToken != after {
 		t.Fatalf("the bundle does not carry the new token: %+v (%v)", bundle, err)
 	}
-	// The node is the same node, and so is the state that records it.
 	state, err := gatewaycore.LoadState(filepath.Join(root, "server.json"))
 	if err != nil || len(state.Nodes) != 1 || state.Nodes[0].ID != nodeID {
 		t.Fatalf("replacing a token changed the state: %+v (%v)", state.Nodes, err)
@@ -326,7 +295,6 @@ func TestRenewPublicNodeTokenReplacesTheTokenAndDeliversIt(t *testing.T) {
 	}
 }
 
-// 命令行的形状：每个动作都从参数进来。flag 解析错一位，就是一条命令整个不可用。
 func TestPublicNodeCommandsTakeTheirArguments(t *testing.T) {
 	root := t.TempDir()
 	if _, err := initializePublicState(root, "https://remote.example.com"); err != nil {
@@ -352,8 +320,6 @@ func TestPublicNodeCommandsTakeTheirArguments(t *testing.T) {
 	if removed := run("remove", "--state", root, "--node", "Desk"); !strings.Contains(removed, nodeID) {
 		t.Fatalf("node remove is %s", removed)
 	}
-	// Where this gateway reaches a node is its own tunnel: a pointer from the
-	// operator is not an address a public gateway would dial.
 	shell := &publicNodes{root: root}
 	if _, err := shell.State(); err != nil {
 		t.Fatal(err)

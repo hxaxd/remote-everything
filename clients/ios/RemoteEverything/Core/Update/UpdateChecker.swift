@@ -1,8 +1,5 @@
 import Foundation
 
-/// What this build says about itself. The version and the build number come from
-/// the bundle's Info.plist, which clients/release.json is the source of; the
-/// protocol version is the one this source speaks.
 enum AppVersion {
     static let protocolVersion = 1
 
@@ -16,23 +13,15 @@ enum AppVersion {
     }
 }
 
-/// What checking for updates found.
 enum UpdateResult: Equatable {
     case upToDate
     case available(versionName: String, buildNumber: Int)
-    /// The protocol itself changed: upgrading is not enough, pairing again is
-    /// part of it. There is no negotiation and no compatibility path.
+    // A protocol change requires pairing again.
     case protocolChanged(protocolVersion: Int)
     case unreachable
 }
 
-/// Checking for a newer release. Deliberately decoupled from any gateway: a
-/// device that has never paired can still check, and a gateway being down must
-/// not look like a version problem.
 final class UpdateChecker {
-
-    /// The published release manifest — a fixed address, not a gateway path.
-    /// A debug build can point it at an acceptance server; release builds cannot.
     static var manifestURLString: String {
         #if DEBUG
         if let override = ProcessInfo.processInfo.environment["RE_UPDATE_MANIFEST_URL"], !override.isEmpty {
@@ -50,8 +39,6 @@ final class UpdateChecker {
             self.session = session
         } else {
             let configuration = URLSessionConfiguration.ephemeral
-            // A manifest is not a probe and not a gateway: it gets the same time
-            // as any other request this client makes, `Cadence`'s, and no more.
             configuration.timeoutIntervalForRequest = Cadence.requestTimeout
             configuration.timeoutIntervalForResource = Cadence.requestTimeout * 2
             configuration.waitsForConnectivity = false

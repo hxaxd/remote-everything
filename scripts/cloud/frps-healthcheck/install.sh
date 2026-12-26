@@ -1,29 +1,4 @@
 #!/usr/bin/env bash
-# Remote Everything frps 健康检查：云端标准安装入口。
-#
-# 把 frps-healthcheck.sh 模板安装到指定目录，按当前部署渲染占位符：
-#   {{HEALTHCHECK_SCRIPT}} -> 脚本实际绝对路径（写入 systemd 单元 ExecStart）
-#   {{INSTALLATION_ID}}    -> 当前部署的 installation_id（决定要重启的 frps 服务名）
-#   {{FRPS_ADDRESS}}       -> frps 自己的监听地址（gateway init 输出的 frps_listen）
-#   {{TUNNEL_ADDRESSES}}   -> 每台节点的隧道地址（gateway node list 里各台的 address）
-#   {{STATE_DIR}} / {{LOCK_FILE}} -> 按完整 installation_id 隔离的数据目录与锁
-# 然后安装 service/timer 单元并启用定时器。
-# 单元不再硬编码 /usr/local/bin，脚本装在哪里都能正常启动；每个部署独立渲染。
-#
-# 用法:
-#   sudo ./install.sh --installation-id HEX64 --frps-listen 127.0.0.1:PORT
-#                     --tunnel-listen 127.0.0.1:PORT [--tunnel-listen 127.0.0.1:PORT ...]
-#                     [--target-dir DIR] [--unit-dir DIR] [--data-dir DIR] [--lock-dir DIR] [--no-enable]
-#
-# 重启的是 frps，所以判据落在 frps 上：探 frps 自己的端口，以及每条穿过它的隧道。
-# frps TCP 不通或所有隧道都断时按恢复启发式重启；这也可能是所有节点关机。
-# 只有部分隧道断时只记录可达性，具体原因需继续排查。
-# 多台节点时给出完整地址名单，避免遗漏仍健康的隧道。
-#
-# 取值来源（标准安装流程，见 skills/remote-everything-install）:
-#   installation_id   网关 init 输出（runtime.json / server.json 同一 ID）
-#   frps_listen       网关 init 输出的 frps_listen（loopback）
-#   node_address      每台节点：gateway node list 输出里的 address（loopback）
 set -euo pipefail
 
 SCRIPT_TEMPLATE="frps-healthcheck.sh"
@@ -40,7 +15,20 @@ INSTALLATION_ID=""
 FRPS_LISTEN=""
 TUNNEL_LISTENS=()
 
-usage() { sed -n '2,24p' "${BASH_SOURCE[0]}"; }
+usage() {
+    cat <<'USAGE'
+为一台网关安装 frps 健康检查和 systemd 定时器。默认立即启用。
+
+sudo ./install.sh --installation-id HEX64 --frps-listen 127.0.0.1:PORT \
+    --tunnel-listen 127.0.0.1:PORT [--tunnel-listen 127.0.0.1:PORT ...] \
+    [--target-dir DIR] [--unit-dir DIR] [--data-dir DIR] [--lock-dir DIR] [--no-enable]
+
+从网关初始化结果读取 installation_id 和 frps_listen。按 gateway node list 的输出，
+为每个节点的 address 传一次 --tunnel-listen。脚本与运行状态按 installation_id 隔离。
+服务端口不可达或所有隧道连续探测失败时，定时器会尝试重启 frps。
+只要仍有隧道可用，单台节点离线就不会触发重启。所有节点关机时也可能触发重启。
+USAGE
+}
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -59,7 +47,6 @@ done
 
 die() { echo "$*" >&2; exit 2; }
 
-# ---- 入参校验 ----
 [[ "$INSTALLATION_ID" =~ ^[0-9a-f]{64}$ ]] \
     || die "必须用 --installation-id 传入 64 位十六进制 installation_id"
 BASE_NAME="remote-everything-$INSTALLATION_ID-frps-healthcheck"
@@ -93,14 +80,13 @@ case "$DATA_DIR" in /*) ;; *) die "数据目录必须是绝对路径: $DATA_DIR"
 case "$LOCK_DIR" in /*) ;; *) die "锁目录必须是绝对路径: $LOCK_DIR" ;; esac
 
 SCRIPT_PATH="$TARGET_DIR/$SCRIPT_NAME"
-# systemd 命令行无法加引号兜底，空白等特殊字符会导致单元解析失败，提前拒绝
+# 路径会直接写入 systemd 单元，空格会拆分参数。
 for path in "$SCRIPT_PATH" "$STATE_DIR" "$LOCK_FILE"; do
     case "$path" in
         *[[:space:]\"]*|*\'*|*\\*|*\|*|*\%*|*\$*|*\`*) die "安装路径含不支持的特殊字符: $path" ;;
     esac
 done
 
-# ---- 渲染：把占位符替换为实际值（| 不会出现在这些值中；转义 & 与反斜杠）----
 render() {
     local placeholder="$1" value="$2" file="$3"
     local escaped="${value//\\/\\\\}"
@@ -114,8 +100,7 @@ rendered_service="$(mktemp)"
 installed_timer="$(mktemp)"
 trap 'rm -f "$installed_script" "$rendered_service" "$installed_timer"' EXIT
 
-# 模板一律按 LF 装出去：systemd 读的是这两个单元，CRLF 会让它解析失败，而从
-# Windows 侧 checkout 或拷贝过来的工作副本很容易带 CRLF。
+# Windows 检出的模板可能含 CRLF，安装到 systemd 前统一为 LF。
 copy_lf() { tr -d '\r' < "$1" > "$2"; }
 
 copy_lf "$SRC_DIR/$SCRIPT_TEMPLATE" "$installed_script"
@@ -130,7 +115,6 @@ render "{{HEALTHCHECK_SCRIPT}}" "$SCRIPT_PATH" "$rendered_service"
 copy_lf "$SRC_DIR/$TIMER_TEMPLATE" "$installed_timer"
 render "{{INSTALLATION_ID}}" "$INSTALLATION_ID" "$installed_timer"
 
-# ---- 渲染结果校验（任何占位符残留、行尾或内容不符都拒绝安装）----
 if grep -qE '\{\{[A-Z_]+\}\}' "$installed_script" "$rendered_service" "$installed_timer"; then
     echo "渲染失败：仍存在未替换的占位符" >&2
     grep -nE '\{\{[A-Z_]+\}\}' "$installed_script" "$rendered_service" "$installed_timer" >&2 || true
@@ -157,7 +141,7 @@ install -m 0755 "$installed_script" "$SCRIPT_PATH"
 install -m 0644 "$rendered_service" "$UNIT_DIR/$SERVICE_NAME"
 install -m 0644 "$installed_timer" "$UNIT_DIR/$TIMER_NAME"
 
-# verify 目标文件名（报错前缀才会是服务名）；其他单元的既有告警不含本服务名
+# systemd-analyze 同时报告其他单元的告警，只检查本次安装的服务。
 if systemd-analyze verify "$UNIT_DIR/$SERVICE_NAME" 2>&1 | grep -qF "$SERVICE_NAME"; then
     die "systemd-analyze verify 报告单元错误，未启用定时器"
 fi

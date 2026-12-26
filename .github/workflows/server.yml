@@ -5,6 +5,7 @@ on:
   push:
     branches: [main]
     paths:
+      - 'apps/**/adapter.js'
       - 'internal/**'
       - 'server/**'
       - 'skills/remote-everything-install/assets/frp*'
@@ -15,6 +16,7 @@ on:
       - '.github/workflows/server.yml'
   pull_request:
     paths:
+      - 'apps/**/adapter.js'
       - 'internal/**'
       - 'server/**'
       - 'skills/remote-everything-install/assets/frp*'

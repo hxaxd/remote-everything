@@ -12,8 +12,6 @@ import (
 	"github.com/hxaxd/remote-everything/internal/gateway/gatewaycore"
 )
 
-// admitted is a device this gateway admitted, and the nodes it holds: one from
-// the invitation it redeemed.
 func admitted(t *testing.T, fixture *gatewayFixture, index int) string {
 	t.Helper()
 	paired := fixture.pair(t, index)
@@ -41,8 +39,6 @@ func TestStatusAuthorizationAndRoutes(t *testing.T) {
 	}
 }
 
-// A device is admitted to the nodes it holds and to nothing else, and the node it
-// is not admitted to never hears about the request.
 func TestADeviceReachesOnlyTheNodesItHolds(t *testing.T) {
 	fixture := newGatewayFixture(t, false)
 	fingerprint := admitted(t, fixture, 0)
@@ -60,13 +56,9 @@ func TestADeviceReachesOnlyTheNodesItHolds(t *testing.T) {
 	}
 }
 
-// A request that names no node is refused, and so is one that names a node this
-// gateway does not serve: neither is answered by guessing which node was meant.
 func TestARequestWithoutANodeOfThisGatewayIsRefused(t *testing.T) {
 	fixture := newGatewayFixture(t, false)
 	fingerprint := admitted(t, fixture, 0)
-	// Admitting the device is what asked node 0 for its catalog; what is asserted
-	// here is that these refusals ask neither node anything more.
 	before := []int{len(fixture.nodes[0].saw()), len(fixture.nodes[1].saw())}
 	for nodeID, wantCode := range map[string]string{"": "node_required", strings.Repeat("99", 32): "unauthorized"} {
 		result := nodeRequest(fixture.trust, http.MethodGet, "/__remote_everything/apps", fingerprint, nodeID)
@@ -81,9 +73,6 @@ func TestARequestWithoutANodeOfThisGatewayIsRefused(t *testing.T) {
 	}
 }
 
-// Activation is for one node, and a device that asks about a node it cannot reach
-// leaves no trace of having asked: nothing is written about it before the node it
-// names is resolved.
 func TestActivationForANodeTheDeviceDoesNotHoldLeavesNoTrace(t *testing.T) {
 	fixture := newGatewayFixture(t, false)
 	paired := fixture.pair(t, 0)
@@ -104,8 +93,6 @@ func TestActivationForANodeTheDeviceDoesNotHoldLeavesNoTrace(t *testing.T) {
 	}
 }
 
-// What a device may reach is one list, and this is where a device reads it: it is
-// how a device that was granted one more node finds out without pairing again.
 func TestNodesListIsWhatTheDeviceHolds(t *testing.T) {
 	fixture := newGatewayFixture(t, false)
 	fingerprint := admitted(t, fixture, 0)
@@ -124,16 +111,12 @@ func TestNodesListIsWhatTheDeviceHolds(t *testing.T) {
 	if body := listed(); !body.OK || len(body.Nodes) != 1 || body.Nodes[0].ID != testNodeIDs[0] || body.Nodes[0].Name != testNodeNames[0] {
 		t.Fatalf("a device holds %+v", body)
 	}
-	// And the answer says how this gateway reaches it, in the two words a person
-	// reads: the fixture's node is dialled where it stands.
 	if body := listed(); body.Nodes[0].Link != gatewaycore.NodeLinkLocal {
 		t.Fatalf("the node was declared %q", body.Nodes[0].Link)
 	}
 	if result := nodeRequest(fixture.trust, http.MethodGet, "/__remote_everything/nodes", "", ""); result.Code != http.StatusUnauthorized {
 		t.Fatalf("a device that was never admitted listed nodes: %d", result.Code)
 	}
-	// A node granted afterwards is reachable without pairing again, and the device
-	// finds out by asking.
 	if err := fixture.trust.deviceGrant(fingerprint, testNodeIDs[1], io.Discard); err != nil {
 		t.Fatal(err)
 	}
@@ -143,12 +126,10 @@ func TestNodesListIsWhatTheDeviceHolds(t *testing.T) {
 	if result := fixture.request(http.MethodGet, "/__remote_everything/apps", fingerprint, 1); result.Code != http.StatusOK {
 		t.Fatalf("a granted node was not reachable: %d %s", result.Code, result.Body.String())
 	}
-	// Granting what a device already holds changes nothing, and is not an error.
 	var repeated strings.Builder
 	if err := fixture.trust.deviceGrant(fingerprint, testNodeIDs[1], &repeated); err != nil || !strings.Contains(repeated.String(), `"changed":false`) {
 		t.Fatalf("repeat grant is not idempotent: %s %v", repeated.String(), err)
 	}
-	// A node this gateway does not serve is not something to grant.
 	if err := fixture.trust.deviceGrant(fingerprint, strings.Repeat("99", 32), io.Discard); err == nil {
 		t.Fatal("a node this gateway does not serve was granted")
 	}
@@ -157,8 +138,6 @@ func TestNodesListIsWhatTheDeviceHolds(t *testing.T) {
 	}
 }
 
-// Withdrawing one node leaves the rest of what a device holds, and withdrawing the
-// device leaves it nothing.
 func TestRevokingIsPerNodeOrOfTheWholeDevice(t *testing.T) {
 	fixture := newGatewayFixture(t, false)
 	fingerprint := admitted(t, fixture, 0)
@@ -194,10 +173,6 @@ func TestRevokingIsPerNodeOrOfTheWholeDevice(t *testing.T) {
 	}
 }
 
-// An application is served at an origin of its own, and what is served there is
-// served to the devices that hold the node that application belongs to: the origin
-// says which application a request is for, and the certificate the entrance
-// verified says who is asking.
 func TestAnApplicationOriginIsServedToTheDevicesThatHoldItsNode(t *testing.T) {
 	fixture := newGatewayFixture(t, false)
 	fingerprint := admitted(t, fixture, 0)
@@ -215,9 +190,6 @@ func TestAnApplicationOriginIsServedToTheDevicesThatHoldItsNode(t *testing.T) {
 	if result := ask(fingerprint, testNodeIDs[0], "fixture"); result.Code != http.StatusOK || result.Body.String() != "proxied" {
 		t.Fatalf("application response = %d %q", result.Code, result.Body.String())
 	}
-	// A device that holds one node does not reach an application of another, and a
-	// client with no credential reaches nothing at all. Neither is answered by
-	// asking the node.
 	for _, refused := range []struct{ fingerprint, nodeID string }{
 		{fingerprint, testNodeIDs[1]},
 		{"", testNodeIDs[0]},
@@ -236,12 +208,6 @@ func TestAnApplicationOriginIsServedToTheDevicesThatHoldItsNode(t *testing.T) {
 	}
 }
 
-// The entrance in front of a public gateway asks this gateway, before it issues a
-// certificate, whether one more application host is one that is served. It asks
-// without a device credential — it has none to show — and it is answered about the
-// host it names and nothing else: a host this gateway does not serve, a node it
-// does not serve, a node that is off, and an application that node does not run are
-// all refused, and only this machine may ask at all.
 func TestTheTLSPermissionAnswersOnlyForServedApplicationHosts(t *testing.T) {
 	fixture := newGatewayFixture(t, false)
 	applicationHost := func(index int, appID string) string {
@@ -277,8 +243,6 @@ func TestTheTLSPermissionAnswersOnlyForServedApplicationHosts(t *testing.T) {
 			t.Fatalf("%s was allowed a certificate: %d %s", domain, result.Code, result.Body.String())
 		}
 	}
-	// A node that is off answers nothing, so a certificate for its applications
-	// would be a name that reaches nothing: the ask is refused while it is down.
 	fixture.nodes[0].setDown(true)
 	if result := ask(allowed[0], "127.0.0.1:51234", http.MethodGet); result.Code != http.StatusForbidden {
 		t.Fatalf("an application of a node that is off was allowed a certificate: %d %s", result.Code, result.Body.String())
@@ -287,8 +251,6 @@ func TestTheTLSPermissionAnswersOnlyForServedApplicationHosts(t *testing.T) {
 		t.Fatalf("the node that stayed up was refused: %d %s", result.Code, result.Body.String())
 	}
 	fixture.nodes[0].setDown(false)
-	// Only this machine asks it: the entrance stands in front of this gateway, and
-	// an answer given to anyone else is this gateway's answer lent to them.
 	for _, remoteAddress := range []string{"192.0.2.10:51234", "[2001:db8::1]:51234"} {
 		if result := ask(allowed[0], remoteAddress, http.MethodGet); result.Code != http.StatusForbidden {
 			t.Fatalf("a request from %s was answered: %d %s", remoteAddress, result.Code, result.Body.String())
@@ -297,16 +259,11 @@ func TestTheTLSPermissionAnswersOnlyForServedApplicationHosts(t *testing.T) {
 	if result := ask(allowed[0], "127.0.0.1:51234", http.MethodPost); result.Code != http.StatusForbidden {
 		t.Fatalf("the permission was asked as %s: %d", http.MethodPost, result.Code)
 	}
-	// The ask is not a device's request and is not answered as one either: a device
-	// that asks about a host is answered by the same rule as the entrance.
 	if result := ask("remote.example.com", "127.0.0.1:51234", http.MethodGet); result.Code != http.StatusForbidden {
 		t.Fatalf("a device asking about a host was answered %d", result.Code)
 	}
 }
 
-// A node's control plane is reached by the gateway that serves it, with the token
-// it holds for it, and never through the proxy that serves its applications —
-// whichever device asks and whatever it is admitted to.
 func TestTheControlPlaneIsNeverProxied(t *testing.T) {
 	fixture := newGatewayFixture(t, false)
 	fingerprint := admitted(t, fixture, 0)
@@ -324,8 +281,6 @@ func TestTheControlPlaneIsNeverProxied(t *testing.T) {
 	if saw := fixture.nodes[0].saw(); len(saw) != before {
 		t.Fatalf("a node's control plane was asked through the proxy: %v", saw)
 	}
-	// Without a credential it is not answered as the control plane at all: it is
-	// refused the way every other request from a client with none is.
 	request := httptest.NewRequest(http.MethodGet, proxysecurity.ControlPath, nil)
 	recorder := httptest.NewRecorder()
 	fixture.trust.statusHTTPHandler(recorder, request)
@@ -334,9 +289,6 @@ func TestTheControlPlaneIsNeverProxied(t *testing.T) {
 	}
 }
 
-// A node that is taken out of the gateway is taken out of every device's reach: a
-// device's node list is where that reach is written down, and a permission for a
-// machine the gateway no longer serves has to go with it.
 func TestForgettingANodeTakesItFromEveryDevice(t *testing.T) {
 	fixture := newGatewayFixture(t, false)
 	fingerprint := admitted(t, fixture, 0)
@@ -363,15 +315,11 @@ func TestForgettingANodeTakesItFromEveryDevice(t *testing.T) {
 	if result := fixture.request(http.MethodGet, "/__remote_everything/apps", fingerprint, 0); result.Code != http.StatusOK {
 		t.Fatalf("forgetting one node took another away: %d", result.Code)
 	}
-	// A node nobody holds is forgotten without touching anything.
 	if changed, err := fixture.trust.ForgetNode(testNodeIDs[1]); err != nil || len(changed) != 0 {
 		t.Fatalf("forgetting an unheld node changed %v (%v)", changed, err)
 	}
 }
 
-// A device asks which nodes it may reach without naming one: naming a node is what
-// needing the answer would be, and a device that was granted one more node has no
-// other way to find out about it.
 func TestListingReachableNodesNamesNoNode(t *testing.T) {
 	fixture := newGatewayFixture(t, false)
 	fingerprint := admitted(t, fixture, 0)
@@ -399,10 +347,6 @@ func TestListingReachableNodesNamesNoNode(t *testing.T) {
 	}
 }
 
-// Approving a device means what this gateway's admission means, and saying which
-// it is beats reporting a device that is not waiting: where the invitation is the
-// approval there is nothing to approve, and where an operator confirms devices
-// there is.
 func TestApprovingSaysWhetherItHasAnythingToDo(t *testing.T) {
 	inline := newGatewayFixture(t, true)
 	paired := inline.pair(t, 0)
@@ -413,8 +357,6 @@ func TestApprovingSaysWhetherItHasAnythingToDo(t *testing.T) {
 		t.Fatalf("approving on redemption was refused with %v", err)
 	}
 
-	// A gateway whose operator confirms devices admits by approval, and approving a
-	// device that is already admitted is not an error: it has nothing left to do.
 	operator := newGatewayFixture(t, false)
 	fingerprint := admitted(t, operator, 0)
 	output.Reset()
@@ -426,8 +368,6 @@ func TestApprovingSaysWhetherItHasAnythingToDo(t *testing.T) {
 	}
 }
 
-// An entrance hands its invitations over in person, so redeeming one is the whole
-// of the admission: activation is what admits the device, for the node it holds.
 func TestAnInlineAdmissionAdmitsOnActivation(t *testing.T) {
 	fixture := newGatewayFixture(t, true)
 	paired := fixture.pair(t, 0)
@@ -438,14 +378,11 @@ func TestAnInlineAdmissionAdmitsOnActivation(t *testing.T) {
 	if err != nil || record.Status != "approved" || record.ApprovedAt == "" {
 		t.Fatalf("the device was not admitted: %+v %v", record, err)
 	}
-	// And a device this gateway never saw is not admitted to anything.
 	if code, err := fixture.activate(strings.Repeat("ef", 32), 0); err == nil || code != "unauthorized" {
 		t.Fatalf("an unknown device was admitted: %s %v", code, err)
 	}
 }
 
-// The device records a gateway keeps are what an operator reads, so a device's
-// nodes are part of them rather than a second place permissions live.
 func TestDeviceListReportsTheNodesADeviceHolds(t *testing.T) {
 	fixture := newGatewayFixture(t, false)
 	fingerprint := admitted(t, fixture, 0)

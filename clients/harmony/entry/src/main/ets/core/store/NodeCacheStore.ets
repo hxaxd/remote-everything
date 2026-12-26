@@ -1,11 +1,3 @@
-// What each gateway last said about its nodes.
-//
-// This is a cache and only a cache: it exists so a cold start shows the list that
-// was there last time instead of an empty screen, and every refresh replaces it
-// whole with what the gateway just answered. A node is never added to or removed
-// from it locally — a node appears because a gateway said so and disappears for the
-// same reason (ui-contract §2/S1, architecture §4).
-
 import { JsonReader } from '../json/Strict';
 import { CachedNodes, GatewayPath, LinkKind, Node } from '../model/Models';
 import { AtomicFile } from './AtomicFile';
@@ -55,7 +47,6 @@ export class NodeCacheStore {
       const nodes: Node[] = [];
       for (const entry of reader.array('nodes')) {
         const node = decodeNode(JsonReader.of(entry, 'nodes cache'));
-        // If credentialRef is supplied and path identityRef was empty, enrich it
         if (credentialRef) {
           const enrichedPaths = node.paths.map((p: GatewayPath) =>
             p.identityRef ? p : new GatewayPath(p.origin, credentialRef, p.reachable, p.latencyMs, p.isPrivate, p.lastCheckedAt, p.link)
@@ -71,7 +62,6 @@ export class NodeCacheStore {
     }
   }
 
-  /** Replaces one gateway's cached answer with the one just received. */
   write(origin: string, nodes: Node[], fetchedAt: number): void {
     AtomicFile.ensureDirectory('cache/nodes');
     const encoded: string[] = [];

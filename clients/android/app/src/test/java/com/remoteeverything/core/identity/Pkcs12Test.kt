@@ -16,19 +16,7 @@ import java.security.KeyStore
 import java.security.cert.X509Certificate
 import java.util.Date
 
-/**
- * What the client must prove about a credential before trusting it: that it
- * opens, that the key belongs to the certificate, and that the fingerprint is
- * one the client computed itself.
- *
- * The JWK's own PKCS#12 writer produces the modern profile — AES-256 with
- * PBKDF2 and a SHA-256 MAC, which is what the gateway's go-pkcs12 emits — so
- * these cases exercise the format that actually travels. The Android platform
- * parses PKCS#12 with Conscrypt rather than the JDK, which is why a real device
- * remains the last word on it.
- */
 class Pkcs12Test {
-
     private class Credential(val bytes: ByteArray, val password: String, val certificate: X509Certificate)
 
     private fun credential(): Credential {
@@ -82,8 +70,6 @@ class Pkcs12Test {
 
     @Test
     fun `a key that does not match its certificate is refused`() {
-        // Signing with one key pair and verifying with another's certificate is
-        // exactly the broken credential this check exists to catch.
         val first = credential().let { Pkcs12.load(it.bytes, it.password) }
         val second = credential().let { Pkcs12.load(it.bytes, it.password) }
         assertThrows(Pkcs12.InvalidCredential::class.java) {

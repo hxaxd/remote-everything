@@ -1,12 +1,6 @@
 import SwiftUI
 
-/// The panel S4's back gesture opens: how the screen is held, how the page
-/// introduces itself, a reload, and the way out. It replaces the bar that used
-/// to sit over the page — the screen belongs to the page now, and everything
-/// the bar carried (a reload and a close, and nothing else) is here, as two
-/// settings rows and two actions.
 struct WebPanelView: View {
-
     let theme: Theme
     let prefs: WebAppPrefs
     let onOrientation: (WebOrientation) -> Void

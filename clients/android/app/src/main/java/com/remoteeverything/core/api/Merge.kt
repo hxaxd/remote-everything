@@ -5,20 +5,11 @@ import com.remoteeverything.core.model.LinkKind
 import com.remoteeverything.core.model.Node
 import com.remoteeverything.core.model.Path
 
-/**
- * Merge every identity's /nodes answer into the single list the UI shows:
- * one row per node id, with one path per gateway that serves it. Order is
- * stable — first appearance across identities, in identity order.
- */
 fun mergeNodes(answers: List<Pair<Identity, NodesResponse>>): List<Node> {
     val byId = LinkedHashMap<String, Node>()
     for ((identity, response) in answers) {
         val isPrivate = isPrivateOrigin(identity.origin)
         for (dto in response.nodes) {
-            // A gateway that declared how it reaches the node is believed; one that
-            // said nothing leaves the client to judge by the address it dials. Either
-            // way a path that leaves the local network reads as a tunnel, because
-            // that is what it costs the person using it.
             val declaredTunnel = dto.link == "tunnel"
             val path = Path(
                 origin = identity.origin,
@@ -37,7 +28,6 @@ fun mergeNodes(answers: List<Pair<Identity, NodesResponse>>): List<Node> {
     return byId.values.toList()
 }
 
-/** Whether an origin's host is a private address (RFC1918, link-local, loopback). */
 fun isPrivateOrigin(origin: String): Boolean {
     val withoutScheme = origin.removePrefix("https://")
     val host = if (withoutScheme.startsWith("[")) {

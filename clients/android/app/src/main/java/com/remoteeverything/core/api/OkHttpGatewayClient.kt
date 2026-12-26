@@ -30,17 +30,11 @@ import javax.net.ssl.SSLContext
 import javax.net.ssl.X509ExtendedTrustManager
 import kotlin.coroutines.resumeWithException
 
-/**
- * The wire as OkHttp speaks it: strict decoding, real cancellation, no redirect
- * following, and a TLS context built from exactly this origin's credential and
- * pin.
- */
 internal class OkHttpGatewayClient(
     override val origin: String,
     private val material: Pkcs12.Material?,
     serverPin: ServerPin?,
 ) : GatewayClient {
-
     private val json = Json { ignoreUnknownKeys = false }
     private val client: OkHttpClient = gatewayOkHttpClient(origin, material, serverPin, followRedirects = false, readTimeoutSeconds = 10)
 
@@ -65,9 +59,7 @@ internal class OkHttpGatewayClient(
         val call = client.newCall(request)
         return suspendCancellableCoroutine { continuation ->
             continuation.invokeOnCancellation { call.cancel() }
-            // The per-call budget is armed before the call is queued: set after
-            // enqueue it races the dispatcher and may never apply, and a probe
-            // meant to cost two seconds silently costs the client's ten.
+            // Set the shorter probe deadline before enqueue to avoid racing the dispatcher.
             call.timeout().timeout(readTimeout, TimeUnit.MILLISECONDS)
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
@@ -111,8 +103,6 @@ internal class OkHttpGatewayClient(
         return try {
             decode(body)
         } catch (e: Exception) {
-            // A body this client cannot read is a body it does not understand, and
-            // the protocol says an implementation rejects that rather than guessing.
             throw UnreadableAnswer("the gateway answered a body this client does not understand")
         }
     }
@@ -122,8 +112,6 @@ internal class OkHttpGatewayClient(
             PairingRequest.serializer(),
             PairingRequest(device_name = request.deviceName, credential_password = request.credentialPassword),
         )
-        // Pairing is the one request a gateway accepts without a credential: the
-        // invitation is what it carries instead, in the header the server reads it from.
         val answer = call(
             "POST", PairPath, nodeId = null, body = body, readTimeout = ReadTimeoutMs,
             headers = mapOf("Authorization" to "Invitation ${request.invitation}"),
@@ -144,11 +132,6 @@ internal class OkHttpGatewayClient(
         return decoded(answer.status, answer.body) {
             json.decodeFromString(CatalogResponse.serializer(), it).also { response ->
                 Wire.validateCatalog(response)
-                // activation.schema.json: the catalog an activation answers with is
-                // always the connected, ready one — a device is never activated
-                // against a node that is not there. The apps endpoint may answer
-                // offline; activation may not, and refusing it here is what keeps
-                // an unreachable node from being shown as usable.
                 require(response.computer_connected && response.code == CatalogCode.READY) {
                     "an activation is not the connected, ready catalog the schema requires"
                 }
@@ -191,9 +174,6 @@ internal class OkHttpGatewayClient(
         if (answer.status !in 300..399 || answer.location.isNullOrBlank()) {
             refusal(answer.status, answer.body)
         }
-        // A redirect is a redirect, but the place it names must be this gateway's:
-        // a substituted Location must not move this device's certificate to another
-        // host, and a relative one is resolved against the origin it came from.
         val location = answer.location!!
         val absolute = resolveLocation(origin, location)
         if (!belongsToGateway(origin, absolute)) {
@@ -203,7 +183,6 @@ internal class OkHttpGatewayClient(
     }
 
     companion object {
-        /** The header a request names its node with; the node list is the one that carries none. */
         const val NodeHeader = "X-Remote-Everything-Node"
 
         private const val PairPath = "/__remote_everything_pair"
@@ -212,7 +191,6 @@ internal class OkHttpGatewayClient(
         private const val CatalogPath = "/__remote_everything/apps"
         private const val ReadTimeoutMs = Cadence.requestTimeoutMs
 
-        /** The node list is also the probe, so it is given the patience of one. */
         private const val ProbeTimeoutMs = Cadence.probeTimeoutMs
 
         /** A stop asks the node to stop an application; the gateway waits up to 20 s for that. */
@@ -220,12 +198,6 @@ internal class OkHttpGatewayClient(
     }
 }
 
-/**
- * One TLS posture, two callers: the protocol client speaks its requests
- * through it, and an application download rides it bare — same credential,
- * same pin, with redirects followed and a reader's patience a file deserves
- * rather than a probe's.
- */
 internal fun gatewayOkHttpClient(
     origin: String,
     material: Pkcs12.Material?,
@@ -250,19 +222,12 @@ internal fun gatewayOkHttpClient(
     return builder.build()
 }
 
-/** A redirect's Location, resolved against the gateway origin it came from. */
 internal fun resolveLocation(origin: String, location: String): String = when {
     location.startsWith("https://") -> location
     location.startsWith("/") -> origin + location
     else -> "$origin/$location"
 }
 
-/**
- * Whether an address is this gateway's: the same host (a different port on it is
- * still this gateway, which is how a LAN gateway serves each application), or a
- * host in the gateway's own domain, which is how a gateway with a domain serves
- * each application. Mirrors the gateway client's own rule on the other clients.
- */
 internal fun belongsToGateway(origin: String, url: String): Boolean {
     val target = url.toHttpUrlOrNull() ?: return false
     if (target.scheme != "https" || target.username.isNotEmpty() || target.password.isNotEmpty()) return false
@@ -277,7 +242,6 @@ internal fun isGatewayHost(origin: String, host: String): Boolean {
     return targetHost.endsWith(".$gatewayHost")
 }
 
-/** The host of a URL, brackets kept for IPv6; null when there is no scheme. */
 internal fun urlHost(value: String): String? {
     val scheme = value.indexOf("://")
     if (scheme < 0) return null

@@ -16,8 +16,7 @@ import (
 	"github.com/hxaxd/remote-everything/internal/infra/secret"
 )
 
-// ServerMaterial is read only by a directly exposed FRPS. Public gateways
-// terminate tunnel TLS at their reverse proxy and do not need this identity.
+// Only a directly exposed FRPS needs this leaf. Public gateways terminate TLS at the proxy.
 type ServerMaterial struct {
 	CertificateFile string
 	KeyFile         string
@@ -33,8 +32,7 @@ func serverPaths(material GatewayMaterial) (ServerMaterial, error) {
 	return ServerMaterial{CertificateFile: filepath.Join(root, TunnelServerCertName), KeyFile: filepath.Join(root, TunnelServerKeyName)}, nil
 }
 
-// EnsureServerMaterial preserves a current FRPS identity and refuses incomplete,
-// mismatched or expired material rather than silently replacing a live identity.
+// EnsureServerMaterial rejects incomplete or expired material without replacing it.
 func EnsureServerMaterial(material GatewayMaterial) (ServerMaterial, error) {
 	server, err := serverPaths(material)
 	if err != nil {
@@ -67,8 +65,7 @@ func EnsureServerMaterial(material GatewayMaterial) (ServerMaterial, error) {
 	return server, nil
 }
 
-// RenewServerMaterial rotates only the FRPS leaf identity. Agents keep trusting
-// the same CA and do not need new client identities or node bindings.
+// RenewServerMaterial rotates the FRPS leaf while keeping agents on the same CA.
 func RenewServerMaterial(material GatewayMaterial) (ServerMaterial, error) {
 	server, err := serverPaths(material)
 	if err != nil {

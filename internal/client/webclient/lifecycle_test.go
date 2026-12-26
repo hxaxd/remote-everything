@@ -209,7 +209,6 @@ func TestRevocationPersistenceFailure(t *testing.T) {
 	}
 }
 
-// Exercise the real ReverseProxy path, including a hijacked upgraded connection.
 func TestLockClosesStreamingAndUpgradedConnections(t *testing.T) {
 	for _, upgrade := range []bool{false, true} {
 		t.Run(map[bool]string{false: "stream", true: "websocket"}[upgrade], func(t *testing.T) {

@@ -7,15 +7,7 @@ import java.security.SecureRandom
 import java.security.Signature
 import java.security.cert.X509Certificate
 
-/**
- * Reading a credential the gateway issued: a PKCS#12 holding the device's private
- * key and the certificate chain it chains to. Everything here is checked before
- * the material is trusted — a credential that cannot be opened, holds no key, or
- * whose key does not match its certificate is a broken credential, and finding
- * that out at pairing time beats finding it out as a TLS failure later.
- */
 object Pkcs12 {
-
     class InvalidCredential(message: String, cause: Throwable? = null) : Exception(message, cause)
 
     data class Material(val privateKey: PrivateKey, val chain: List<X509Certificate>) {
@@ -49,14 +41,8 @@ object Pkcs12 {
         return Material(privateKey, chain)
     }
 
-    /** SHA-256 of the DER leaf certificate, lowercase hex — the fingerprint the wire calls certificate_fingerprint. */
     fun fingerprint(certificate: X509Certificate): String = Digest.fingerprint(certificate)
 
-    /**
-     * Proves the private key belongs to the certificate by signing a challenge with
-     * one and verifying with the other. The digest follows the key's own type: a
-     * hard-coded one would reject the other type rather than a broken credential.
-     */
     fun verifyKeyPair(material: Material) {
         val algorithm = when (material.privateKey.algorithm.uppercase()) {
             "EC" -> "SHA256withECDSA"

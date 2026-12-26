@@ -1,12 +1,7 @@
 import XCTest
 @testable import RemoteEverything
 
-/// The pieces the rest is built on: digests and file names, the host rules a
-/// client certificate is presented under, and the staged pairing file.
 final class SupportTests: XCTestCase {
-
-    // MARK: - Digests
-
     func testSHA256OfAKnownInput() {
         XCTAssertEqual(
             Digest.sha256Hex("abc"),
@@ -33,8 +28,6 @@ final class SupportTests: XCTestCase {
         XCTAssertEqual(grouped, grouped.lowercased())
     }
 
-    // MARK: - Host rules
-
     func testHostIsTakenFromTheOrigin() {
         XCTAssertEqual(GatewayChallengeHandler.host(ofOrigin: "https://gw.example.com"), "gw.example.com")
         XCTAssertEqual(GatewayChallengeHandler.host(ofOrigin: "https://GW.Example.com:8443"), "gw.example.com")
@@ -49,7 +42,6 @@ final class SupportTests: XCTestCase {
         let handler = GatewayChallengeHandler(gatewayOrigin: "https://gw.example.com", pin: nil, credential: nil)
         XCTAssertTrue(handler.isGatewayHost("gw.example.com"))
         XCTAssertTrue(handler.isGatewayHost("GW.EXAMPLE.COM"))
-        // An application origin of a gateway with a domain is a subdomain of it.
         XCTAssertTrue(handler.isGatewayHost("notes.abcd1234.gw.example.com"))
         XCTAssertFalse(handler.isGatewayHost("evil-example.com"))
         XCTAssertFalse(handler.isGatewayHost("gw.example.com.evil.com"))
@@ -67,8 +59,6 @@ final class SupportTests: XCTestCase {
         let handler = GatewayChallengeHandler(gatewayOrigin: "https://gw.example.com", pin: nil, credential: nil)
         XCTAssertFalse(handler.isGatewayHost("other.example.com"))
     }
-
-    // MARK: - Pairing tokens
 
     func testCredentialPasswordHasTheShapeTheGatewayAccepts() {
         let password = PairingCoordinator.makeCredentialPassword()
@@ -90,7 +80,6 @@ final class SupportTests: XCTestCase {
         XCTAssertFalse(PairingCoordinator.endsTheAttempt(.approvalPending))
     }
 
-    // MARK: - Staged setups on disk
     func testPendingApprovalSurvivesRestartAndGivesWayToTheNext() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:directory) }
@@ -98,7 +87,6 @@ final class SupportTests: XCTestCase {
         let first = stagedSetup(origin:"https://first.example")
         let second = stagedSetup(origin:"https://second.example")
         try store.stage(first)
-        // One pending setup at a time: the next invitation replaces the previous.
         try store.stage(second)
         let restarted = StagedSetupStore(directory:directory)
         XCTAssertEqual(restarted.loadAll().count,1)
@@ -161,6 +149,17 @@ final class SupportTests: XCTestCase {
         try? FileManager.default.removeItem(at: directory)
     }
 
+    func testSavingOverADirectoryLeavesItsContentsIntact() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let existing = directory.appendingPathComponent("existing.json")
+        let original = Data("existing".utf8)
+        try AtomicFile.write(original, to: existing)
+
+        XCTAssertThrowsError(try AtomicFile.write(Data("replacement".utf8), to: directory))
+        XCTAssertEqual(try Data(contentsOf: existing), original)
+    }
+
     func testAtomicFileReplacesInOneMove() {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let url = directory.appendingPathComponent("value.json")
@@ -176,8 +175,6 @@ final class SupportTests: XCTestCase {
         XCTAssertNil(AtomicFile.read(url))
         try? FileManager.default.removeItem(at: directory)
     }
-
-    // MARK: - Settings
 
     func testSettingsRoundTripThroughTheStore() {
         let defaults = UserDefaults(suiteName: "com.remoteeverything.tests") ?? .standard
@@ -224,7 +221,6 @@ final class SupportTests: XCTestCase {
     func testLanguageResolutionFollowsTheSystemForTheSystemSetting() {
         XCTAssertEqual(Language.zh.resolved, .zh)
         XCTAssertEqual(Language.en.resolved, .en)
-        // Whatever the machine prefers, the resolved value is a real language.
         XCTAssertNotEqual(Language.system.resolved, .system)
     }
 

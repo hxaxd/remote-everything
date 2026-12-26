@@ -1,5 +1,3 @@
-// S3: one node's applications.
-
 import { AppInfo, AppState, NodeStatus } from '../../core/model/Models';
 import { MessageKeys } from '../../core/model/MessageKeys';
 import { model, CatalogPhase } from '../AppModel';
@@ -7,9 +5,8 @@ import { Strings } from '../i18n/Strings';
 import { Metrics, TypeScale, withAlpha, tileAlpha } from '../theme/Tokens';
 import { appTone, BusyLine, Header, IconTile, Notice, SCREEN_FADE, StateBadge, nodeTone, palette } from './Components';
 
-/** S3: one node's applications. */
 @ComponentV2
-export struct NodeAppsScreen {
+export struct NodeScreen {
   build() {
     NavDestination() {
       Column() {
@@ -57,8 +54,6 @@ export struct NodeAppsScreen {
             }
           })
         } else if (model.catalog.phase === CatalogPhase.Failed) {
-          // Every failure the catalog can hit reads the same way the other clients
-          // read it: the gateway is in trouble, ask again.
           Notice({
             title: Strings.text(MessageKeys.PAIR_GATEWAY_TROUBLE),
             body: '',
@@ -84,10 +79,8 @@ export struct NodeAppsScreen {
                 this.AppRowView(app)
               }
             }, (app: AppInfo) =>
-              // The key carries what the row draws: a key of the id alone would
-              // keep the old row on screen while the state under it moved — a
-              // start or stop that looked like it did nothing.
-              `${app.id}|${app.code}|${app.enabled ? 1 : 0}`)
+              // A timeout changes the available actions even when the node still reports Starting.
+              `${app.id}|${app.code}|${model.isControlling(app.id)}`)
           }
           .layoutWeight(1)
           .width('100%')
@@ -166,29 +159,32 @@ export struct NodeAppsScreen {
       color: appTone(app.code, model.dark),
       dark: model.dark
     })
-    if (app.code === AppState.Starting || app.code === AppState.Stopping) {
-      // A request is in flight: the row shows that rather than a button that
-      // would send it a second time.
+    if (model.isControlling(app.id)) {
       LoadingProgress().width(20).height(20).color(palette(model.dark).accent)
     } else {
-      Text(Strings.text(app.code === AppState.Stopped ? MessageKeys.ACTION_START : MessageKeys.ACTION_STOP))
-        .fontSize(TypeScale.caption)
-        .fontColor(palette(model.dark).accent)
-        .padding({ left: Metrics.gapS, right: Metrics.gapS, top: 6, bottom: 6 })
-        .constraintSize({ minHeight: 44 })
-        .backgroundColor(withAlpha(palette(model.dark).accent, tileAlpha(model.dark)))
-        .borderRadius(Metrics.radiusPill)
-        .onClick(() => {
-          model.toggleApp(model.catalogNodeId, app);
-        })
+      Column({ space: Metrics.gapS }) {
+        if (app.code === AppState.Starting) {
+          this.ControlButton(app, MessageKeys.ACTION_RETRY, true)
+        }
+        if (app.code === AppState.Stopped) {
+          this.ControlButton(app, MessageKeys.ACTION_START, true)
+        } else {
+          this.ControlButton(app, MessageKeys.ACTION_STOP, false)
+        }
+      }
     }
   }
-}
 
-/** NodeScreen alias matching iOS/Android naming convention. */
-@ComponentV2
-export struct NodeScreen {
-  build() {
-    NodeAppsScreen()
+  @Builder
+  ControlButton(app: AppInfo, label: string, start: boolean) {
+    Text(Strings.text(label))
+      .fontSize(TypeScale.caption)
+      .fontColor(palette(model.dark).accent)
+      .padding({ left: Metrics.gapS, right: Metrics.gapS, top: 6, bottom: 6 })
+      .constraintSize({ minWidth: 44, minHeight: 44 })
+      .textAlign(TextAlign.Center)
+      .backgroundColor(withAlpha(palette(model.dark).accent, tileAlpha(model.dark)))
+      .borderRadius(Metrics.radiusPill)
+      .onClick(() => { model.controlApp(app, start); })
   }
 }

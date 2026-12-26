@@ -1,13 +1,3 @@
-// The protocol: eight endpoints, and the codes they answer with turned into typed
-// errors. Nothing above this file knows what a path or a status line is.
-//
-// Every request goes to the origin an identity was paired with — checked here, so an
-// answer cannot steer a later request somewhere else. `open` is the one endpoint that
-// answers with a redirect instead of a document, and the redirect is read rather than
-// followed: the client resolves it against the gateway origin and hands the result to
-// the WebView, which is what keeps a substituted `Location` from moving this client's
-// certificate to another host.
-
 import { ServerPin } from '../model/Models';
 import { Cadence } from '../model/Cadence';
 import { CredentialMaterial, IdentityVault } from '../identity/IdentityVault';
@@ -21,14 +11,9 @@ const PAIR_PATH = '/__remote_everything_pair';
 const ACTIVATE_PATH = '/__remote_everything_activate';
 const NODES_PATH = '/__remote_everything/nodes';
 
-/**
- * The read budget for a stop. Stopping is the one control the gateway itself waits
- * on — it can spend up to twenty seconds shutting an application down — so this
- * outlives the gateway's own patience rather than cutting it off.
- */
+// A stop can include the application’s shutdown command, so it has a longer request budget.
 const STOP_READ_TIMEOUT_MS: number = 30000;
 
-/** What an activation answered: admitted, still waiting, or refused. */
 export class Activation {
   readonly catalog: CatalogAnswer | null;
   readonly pending: boolean;
@@ -53,7 +38,6 @@ export class Activation {
   }
 }
 
-/** The protocol client: one session per origin, and every endpoint there is. */
 export class ProtocolClient {
   private readonly transport: Transport = new Transport();
   private readonly vault: IdentityVault;
@@ -67,7 +51,6 @@ export class ProtocolClient {
     this.vault = vault;
   }
 
-  /** Opens (or refreshes) the session for one gateway. Sessions are not opened twice. */
   async connect(origin: string, serverPin: ServerPin | null, credentialKey: string = origin): Promise<void> {
     const pinKey: string = serverPin === null ? '' : `${serverPin.certFingerprint}|${serverPin.publicKeyPin}`;
     const version: number = this.vault.version(credentialKey);
@@ -112,22 +95,18 @@ export class ProtocolClient {
     this.transport.closeAll();
   }
 
-  /** Redeems an invitation. The one request that carries no credential. */
   async pair(origin: string, invitation: string, deviceName: string, credentialPassword: string,
     serverPin: ServerPin | null): Promise<PairingAnswer> {
     const body: string = JSON.stringify({
       device_name: deviceName,
       credential_password: credentialPassword
     });
-    // Pairing is the one request a gateway accepts without a credential: the
-    // invitation is what it carries instead, in the header the server reads it from.
     const request: ApiRequest = new ApiRequest('POST', PAIR_PATH, null, body, Cadence.requestTimeoutMs);
     const reply: ApiReply = await this.transport.sendAnonymous(origin, serverPin, request,
       { 'authorization': `Invitation ${invitation}` });
     return this.answer(reply, 'the pairing answer', (text: string) => decodePairing(text));
   }
 
-  /** Asks to be admitted for one node; being admitted answers with that node's catalog. */
   async activate(origin: string, nodeId: string): Promise<Activation> {
     const reply: ApiReply = await this.transport.send(origin,
       new ApiRequest('POST', ACTIVATE_PATH, nodeId, null, Cadence.requestTimeoutMs));
@@ -140,9 +119,6 @@ export class ProtocolClient {
     const catalog: CatalogAnswer =
       this.answer(reply, 'the activation answer', (text: string) => decodeCatalog(text));
     try {
-      // A 200 is the connected catalog and nothing else: the same conclusion the
-      // behaviour fixtures state for an activation that answers while the computer
-      // is away or its registry is not ready.
       validateActivation(catalog.computerConnected, catalog.code);
     } catch (error) {
       throw ClientError.client('the activation answer is not a connected catalog');
@@ -150,17 +126,11 @@ export class ProtocolClient {
     return Activation.admitted(catalog);
   }
 
-  /**
-   * Every node this device may reach through one gateway. Names no node, by design:
-   * the answer is the whole list, and the same call is both the refresh and the probe,
-   * so it is given the probe timeout rather than the ordinary one.
-   */
   async nodes(origin: string, timeoutMs: number = Cadence.probeTimeoutMs): Promise<NodesAnswer> {
     const reply: ApiReply = await this.transport.send(origin, new ApiRequest('GET', NODES_PATH, null, null, timeoutMs));
     return this.answer(reply, 'the nodes answer', (text: string) => decodeNodes(text));
   }
 
-  /** What one node runs. */
   async apps(origin: string, nodeId: string): Promise<CatalogAnswer> {
     const reply: ApiReply = await this.transport.send(origin,
       new ApiRequest('GET', `/__remote_everything/apps`, nodeId, null, Cadence.requestTimeoutMs));
@@ -179,17 +149,9 @@ export class ProtocolClient {
     return this.control(origin, nodeId, appId, 'stop');
   }
 
-  /**
-   * Where one application actually lives. The gateway answers a redirect to the
-   * application's own origin, and that origin is what makes its browser storage
-   * private to it; the client resolves the answer against the gateway origin and
-   * refuses anything that does not lead back into this gateway.
-   */
   async open(origin: string, nodeId: string, appId: string): Promise<string> {
     const reply: ApiReply = await this.transport.send(origin,
       new ApiRequest('GET', `/__remote_everything/open/${appId}`, nodeId, null, Cadence.requestTimeoutMs));
-    // A redirect is a redirect: any 3xx that names a place is followed, the way
-    // every client follows it. What the place may be is checked below.
     if (reply.status < 300 || reply.status > 399) {
       const code: ErrorCode | null = failureCode(reply.body);
       throw this.failure(reply, code);
@@ -213,10 +175,6 @@ export class ProtocolClient {
     return this.answer(reply, 'the control answer', (text: string) => decodeControl(text));
   }
 
-  /**
-   * One document from outside every gateway: the release manifest, which has to be
-   * readable by a device that has never paired (ui-contract §5).
-   */
   async fetchRelease(url: string, timeoutMs: number): Promise<string> {
     return await this.transport.fetchDocument(url, timeoutMs);
   }
@@ -231,7 +189,6 @@ export class ProtocolClient {
     return `${origin}/${location}`;
   }
 
-  /** Any answer that is not a success is turned into a code, status and all. */
   private answer<T>(reply: ApiReply, what: string, decode: (text: string) => T): T {
     if (reply.ok) {
       try {
@@ -248,11 +205,6 @@ export class ProtocolClient {
 
   private failure(reply: ApiReply, code: ErrorCode | null): ClientError {
     const retryAfter: number = reply.retryAfterSeconds > 0 ? reply.retryAfterSeconds * 1000 : 0;
-    // A code the client could not read stays unread: a transport failure is
-    // `null`, and forging a wire code for one would be a worse lie than the
-    // missing name (Errors.ets — nineteen codes, none invented). When the wire
-    // did answer — there is an HTTP status — an unreadable refusal is the
-    // client's side (BadAnswer), not the wire's (Unreachable).
     const side: FailureSide = code === null && reply.status > 0 ? FailureSide.Client : FailureSide.Wire;
     return new ClientError(code, reply.status, 'the gateway refused the request', retryAfter, side);
   }
@@ -264,12 +216,6 @@ function copyOf(data: Uint8Array): ArrayBuffer {
   return copy.buffer as ArrayBuffer;
 }
 
-/**
- * Whether an address is this gateway's: the same host (a different port on it is
- * still this gateway, which is how a LAN gateway serves each application), or a host
- * in the gateway's own domain, which is how a gateway with a domain serves each
- * application.
- */
 export function belongsToGateway(origin: string, url: string): boolean {
   if (!url.startsWith('https://') || url.substring(8).split('/')[0].includes('@')) { return false; }
   const gatewayHost: string = hostOf(origin).toLowerCase();
@@ -281,7 +227,6 @@ export function belongsToGateway(origin: string, url: string): boolean {
     return true;
   }
   if (gatewayHost.includes(':') || /^[0-9.]+$/.test(gatewayHost)) {
-    // An address, not a domain: only the host itself can belong to it.
     return false;
   }
   return targetHost.endsWith(`.${gatewayHost}`);

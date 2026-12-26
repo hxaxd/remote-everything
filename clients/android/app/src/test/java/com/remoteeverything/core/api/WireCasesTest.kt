@@ -13,15 +13,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-/**
- * The wire-strictness cases all three clients run, from
- * clients/behavior/fixtures/wire-cases.json: every case goes through the
- * production strict decoder and the same validation the gateway client uses, so
- * a rule iOS enforces and Android does not shows up here as a failure, and vice
- * versa. The fixture is the arbiter; this test is only its runner.
- */
 class WireCasesTest {
-
     private val json = Json { ignoreUnknownKeys = false }
     private val fixtures = File("../../behavior/fixtures")
 
@@ -75,7 +67,6 @@ class WireCasesTest {
         }
     }
 
-    /** An activation is the connected catalog, or a refusal — never the offline catalog. */
     private fun decodeActivation(text: String) {
         val asCatalog = runCatching {
             json.decodeFromString(CatalogResponse.serializer(), text).also { Wire.validateCatalog(it) }

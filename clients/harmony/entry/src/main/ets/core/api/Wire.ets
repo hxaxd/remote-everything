@@ -1,15 +1,6 @@
-// What a decoded body must mean, on top of the shape the strict decoder already
-// read. The contract describes these rules in words — a connected catalog says
-// ready, an offline one lists nothing, a state code says what its flags do, an
-// activation is only ever the connected catalog — and they are enforced here, as
-// pure functions the decoders call once the whole document is in hand. This is the
-// middle of the three layers: Dto reads the shape, Wire checks the fields against
-// each other, Strict holds the rules a single value must satisfy on its own.
-
 import { JsonError } from '../json/Strict';
 import { AppInfo } from '../model/Models';
 
-/** Whether a state code says what its flags do: the four allowed combinations. */
 export function appCodeMatchesFlags(code: string, enabled: boolean, running: boolean): boolean {
   if (code === 'ready') {
     return enabled && running;
@@ -26,14 +17,12 @@ export function appCodeMatchesFlags(code: string, enabled: boolean, running: boo
   return false;
 }
 
-/** One application row: its code and its enabled/running pair cannot disagree. */
 export function validateAppDto(appId: string, code: string, enabled: boolean, running: boolean): void {
   if (!appCodeMatchesFlags(code, enabled, running)) {
     throw new JsonError(`the application ${appId} carries a code that contradicts enabled and running`);
   }
 }
 
-/** `{ok, computer_connected, code, apps}` as a whole: the catalog and its code agree. */
 export function validateCatalog(computerConnected: boolean, code: string, apps: AppInfo[]): void {
   if (computerConnected !== (code === 'ready')) {
     throw new JsonError('the catalog code contradicts computer_connected');
@@ -50,10 +39,8 @@ export function validateCatalog(computerConnected: boolean, code: string, apps: 
   }
 }
 
-/** `{ok, action, computer_connected, enabled, running, code, app?, error_code?}`. */
 export function validateControl(code: string, enabled: boolean, running: boolean,
   errorCode: string | null): void {
-  // A state code says what its flags do; the other codes say nothing about them.
   if (code === 'ready' || code === 'starting' || code === 'stopping' || code === 'stopped') {
     if (!appCodeMatchesFlags(code, enabled, running)) {
       throw new JsonError('the control code contradicts enabled and running');
@@ -64,11 +51,6 @@ export function validateControl(code: string, enabled: boolean, running: boolean
   }
 }
 
-/**
- * A 200 on the activation endpoint is the connected catalog, and nothing else: an
- * offline catalog in that answer is not an answer this client can act on, whatever
- * the catalog endpoint itself would make of it.
- */
 export function validateActivation(computerConnected: boolean, code: string): void {
   if (!computerConnected || code !== 'ready') {
     throw new JsonError('an activation is not a connected catalog');

@@ -1,11 +1,7 @@
 import XCTest
 @testable import RemoteEverything
 
-/// The wire bodies are decoded strictly: a field the client does not know, a
-/// field that is missing, and an enum value that is not in the contract are all
-/// refusals. These tests are the client's half of that rule.
 final class WireDecodingTests: XCTestCase {
-
     private func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
         try JSONDecoder().decode(type, from: Data(json.utf8))
     }
@@ -129,7 +125,6 @@ final class WireDecodingTests: XCTestCase {
     }
 
     func testDecodesEveryErrorCodeTheContractNames() throws {
-        // All nineteen, spelled as errors.schema.json spells them.
         let codes = [
             "node_required", "unauthorized", "invitation_denied", "invitation_expired", "approval_pending",
             "node_not_found", "app_not_found", "not_found", "forbidden", "computer_offline", "activation_failed",

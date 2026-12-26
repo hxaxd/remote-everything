@@ -26,7 +26,6 @@ func TestHexIsTheShapeEverySecretHereHas(t *testing.T) {
 	if other == value {
 		t.Fatal("two secrets minted the same value")
 	}
-	// The size asked for is the size handed out, whatever it is.
 	for _, size := range []int{1, 16, 64} {
 		short, err := Hex(size)
 		if err != nil {
@@ -46,8 +45,6 @@ func TestSerialIsPositiveAndFresh(t *testing.T) {
 	if first.Sign() <= 0 {
 		t.Fatalf("a certificate serial is %v", first)
 	}
-	// Twenty bytes with the top bit cleared: nine bytes would mean the leading
-	// bytes were dropped, which is how a serial gets reused.
 	if first.BitLen() > 159 {
 		t.Fatalf("a serial of %d bits is more than a serial", first.BitLen())
 	}

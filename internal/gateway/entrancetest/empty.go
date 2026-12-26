@@ -8,8 +8,6 @@ import (
 	"github.com/hxaxd/remote-everything/internal/backplane/proxysecurity"
 )
 
-// CheckEmpty drives a newly initialized or restarted empty entrance through its
-// actual listening surface. Empty node membership does not bypass device trust.
 func CheckEmpty(t *testing.T, harness Harness) {
 	t.Helper()
 	if nodes := harness.Gateway().State().Nodes; nodes == nil || len(nodes) != 0 {
@@ -29,8 +27,6 @@ func CheckEmpty(t *testing.T, harness Harness) {
 	}
 }
 
-// RunEmptyLifecycle is shared by both gateway shapes: admit a real device,
-// remove every node and restart, keep management available, then add a node back.
 func RunEmptyLifecycle(t *testing.T, harness Harness, empty, repopulate func()) {
 	t.Helper()
 	first := harness.Gateway().State().Nodes[0]

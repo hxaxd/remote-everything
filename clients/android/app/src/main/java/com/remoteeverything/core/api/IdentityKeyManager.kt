@@ -9,17 +9,11 @@ import javax.net.ssl.SSLEngine
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.X509ExtendedKeyManager
 
-/**
- * Speaks for one identity and no other: the keystore holds one key per gateway,
- * and choosing by key type alone is how a request to one gateway ends up signed
- * by another gateway's key.
- */
 class IdentityKeyManager(
     private val alias: String,
     private val material: Pkcs12.Material,
     private val gatewayOrigin: String,
 ) : X509ExtendedKeyManager() {
-
     override fun getClientAliases(keyType: String?, issuers: Array<out Principal>?): Array<String> =
         if (keyType == null || matches(keyType)) arrayOf(alias) else emptyArray()
 
@@ -44,12 +38,7 @@ class IdentityKeyManager(
 
     override fun chooseEngineServerAlias(keyType: String?, issuers: Array<out Principal>?, engine: SSLEngine?): String? = null
 
-    /**
-     * What the TLS stack asks with is not always what the key was generated as:
-     * an EC key arrives as "EC" from one stack and "EC_EC" from another — the
-     * family, then the signature scheme. Matching only the exact name is how a
-     * handshake silently finds no certificate.
-     */
+    // TLS providers may request an EC key as EC or EC_EC, including the signature scheme.
     private fun matches(keyType: String): Boolean {
         val family = material.privateKey.algorithm.uppercase()
         val requested = keyType.uppercase()

@@ -1,11 +1,6 @@
 import Foundation
 
-/// Merging every identity's answer into the one list the UI shows. A node is one
-/// row however many gateways serve it, and each gateway that serves it is one
-/// path on that row.
 enum Merge {
-
-    /// One gateway's answer about its nodes, with what was learned by asking it.
     struct Answer {
         let identity: Identity
         let response: NodesResponse
@@ -14,8 +9,6 @@ enum Merge {
         let checkedAt: Date
     }
 
-    /// The merged list: one row per node id, first appearance order — the order
-    /// the identities are kept in, and inside one answer the gateway's own order.
     static func merge(_ answers: [Answer]) -> [Node] {
         var order: [String] = []
         var byID: [String: Node] = [:]
@@ -27,10 +20,6 @@ enum Merge {
                     reachable: answer.reachable,
                     latencyMs: answer.latencyMs,
                     isPrivate: isPrivate,
-                    // A gateway that declared how it reaches the node is believed; one
-                    // that said nothing leaves the client to judge by the address it
-                    // dials. Either way a path that leaves the local network reads as a
-                    // tunnel, because that is what it costs the person using it.
                     lastCheckedAt: answer.checkedAt,
                     link: (entry.link == "tunnel" || !isPrivate) ? .tunnel : .local
                 )
@@ -46,15 +35,10 @@ enum Merge {
         return order.compactMap { byID[$0] }
     }
 
-    /// A node a staged pairing is waiting on: it is known by its id and the name
-    /// the invitation carried, and it has no path yet — the gateway has not
-    /// admitted this device, so there is nothing to ask.
     static func pendingNode(staged: StagedSetup) -> Node {
         Node(id: staged.nodeID, name: staged.nodeName, paths: [])
     }
 
-    /// Whether an origin's host is a private address: RFC1918, link-local or
-    /// loopback, which is what makes a path a LAN path rather than a tunnel.
     static func isPrivateOrigin(_ origin: String) -> Bool {
         isPrivateHost(GatewayChallengeHandler.host(ofOrigin: origin))
     }

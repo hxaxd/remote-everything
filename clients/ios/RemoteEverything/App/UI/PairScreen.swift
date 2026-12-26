@@ -1,10 +1,6 @@
 import SwiftUI
 
-/// S2: the invitation goes in, the node comes out.
-///
-/// Scan or paste, inspect the destination, name the device and join in one form.
 struct PairScreen: View {
-
     @EnvironmentObject private var model: AppModel
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
@@ -80,8 +76,6 @@ struct PairScreen: View {
             }
         }
     }
-
-    // MARK: - Steps
 
     private func inputView(_ theme: Theme) -> some View {
         VStack(alignment: .leading, spacing: Theme.gapM) {

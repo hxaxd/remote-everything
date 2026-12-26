@@ -77,11 +77,6 @@ fun NodeScreen(vm: AppModel, nodeId: String, onBack: () -> Unit, embedded: Boole
     }
 }
 
-/**
- * One machine, named, with how this phone reaches it: the phone's applications
- * screen puts a back arrow in it, and a wide screen sets the same bar over the
- * applications beside the list, so both panes are titled the same way.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NodeBar(vm: AppModel, node: Node?, onBack: (() -> Unit)? = null, embedded: Boolean = false) {
@@ -89,8 +84,6 @@ fun NodeBar(vm: AppModel, node: Node?, onBack: (() -> Unit)? = null, embedded: B
         title = {
             Column {
                 Text(node?.name ?: "", style = MaterialTheme.typography.titleMedium)
-                // Under its own name, whose screen this is, and which way the
-                // phone is getting there.
                 val status = node?.let { vm.statusOf(it) }
                 if (status != null) {
                     Text(
@@ -111,16 +104,10 @@ fun NodeBar(vm: AppModel, node: Node?, onBack: (() -> Unit)? = null, embedded: B
                 }
             }
         },
-        // A bar inside a pane sits under insets the pane already took; taking them
-        // again would make this bar taller than the one beside it.
         windowInsets = if (embedded) WindowInsets(0, 0, 0, 0) else TopAppBarDefaults.windowInsets,
     )
 }
 
-/**
- * One node's applications, without deciding what is around them: the phone puts
- * a back arrow above this and the wide screen puts it beside the list.
- */
 @Composable
 fun NodeContent(vm: AppModel, nodeId: String, onGone: () -> Unit, modifier: Modifier = Modifier) {
     val state by vm.state.collectAsStateWithLifecycle()
@@ -166,9 +153,6 @@ fun NodeContent(vm: AppModel, nodeId: String, onGone: () -> Unit, modifier: Modi
                     title = l10n(MessageKeys.NODE_OFFLINE_TITLE),
                     body = l10n(MessageKeys.NODE_OFFLINE_BODY),
                     action = l10n(MessageKeys.ACTION_RETRY),
-                    // Asking again means asking now: the node list is read again and
-                    // this node's catalog with it, so the screen says it is trying
-                    // instead of staying exactly as it was.
                     onAction = { vm.retryNode(current) },
                     modifier = Modifier.padding(padding),
                 )
@@ -204,6 +188,7 @@ fun NodeContent(vm: AppModel, nodeId: String, onGone: () -> Unit, modifier: Modi
                                 AppRow(
                                     app = app,
                                     isOpening = openingAppId == app.id,
+                                    controlling = app.id in state.controllingApps,
                                     onOpen = {
                                         if (openingAppId == null) {
                                             openingAppId = app.id
@@ -228,7 +213,8 @@ fun NodeContent(vm: AppModel, nodeId: String, onGone: () -> Unit, modifier: Modi
 @Composable
 private fun AppRow(
     app: AppInfo,
-    isOpening: Boolean = false,
+    isOpening: Boolean,
+    controlling: Boolean,
     onOpen: () -> Unit,
     onControl: (Boolean) -> Unit,
 ) {
@@ -281,16 +267,19 @@ private fun AppRow(
             }
             StatusChip(stateLabel, stateColor)
         }
-        val busy = app.code == AppState.STARTING || app.code == AppState.STOPPING
-        if (busy) {
-            // A request is in flight: the row shows that rather than a button
-            // that would send it a second time.
+        if (controlling) {
             Box(modifier = Modifier.size(52.dp), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
             }
         } else {
-            TextButton(onClick = { onControl(app.code == AppState.STOPPED) }) {
-                Text(l10n(if (app.code == AppState.STOPPED) MessageKeys.ACTION_START else MessageKeys.ACTION_STOP))
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                if (app.code == AppState.STARTING) {
+                    TextButton(onClick = { onControl(true) }) { Text(l10n(MessageKeys.ACTION_RETRY)) }
+                }
+                val start = app.code == AppState.STOPPED
+                TextButton(onClick = { onControl(start) }) {
+                    Text(l10n(if (start) MessageKeys.ACTION_START else MessageKeys.ACTION_STOP))
+                }
             }
         }
     }
@@ -299,11 +288,6 @@ private fun AppRow(
 @Composable
 internal fun statusLabel(status: NodeStatus): String = l10n(MessageKeys.forNodeStatus(status))
 
-/**
- * The one-line answer to "which way am I going in": local link or tunnel, said
- * with the same words the row uses. A machine nothing answers for has no path to
- * describe, and its own screen already says so.
- */
 @Composable
 internal fun currentPathHint(path: Path?): String? = when (path?.link) {
     LinkKind.LOCAL -> l10n(MessageKeys.NODE_CURRENT_LAN)
@@ -311,7 +295,6 @@ internal fun currentPathHint(path: Path?): String? = when (path?.link) {
     null -> null
 }
 
-/** Shows whatever the app has to say, once, wherever the screen is. */
 @Composable
 internal fun NoticeEffect(snackbar: SnackbarHostState, notice: Int?, onConsumed: () -> Unit) {
     val message = notice?.let { stringResource(it) }

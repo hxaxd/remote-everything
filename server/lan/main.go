@@ -44,8 +44,6 @@ func main() {
 		}
 		return
 	}
-	// The commands every gateway has: opening the state is what tells this one
-	// apart from the other shape, and nothing after that does.
 	open := func(root string) (entrance.Gateway, error) { return openLANService(root) }
 	if handled, code := entrance.Run(args, open, os.Stdout, os.Stderr); handled {
 		os.Exit(code)

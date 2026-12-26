@@ -1,16 +1,6 @@
 import Foundation
 
-/// Strict parser for the `remote-everything://setup` invitation URI, mirroring
-/// contracts/schemas/setup-uri.schema.json: exactly the known parameters, each
-/// exactly once, each shaped as the schema says. An invitation that does not
-/// parse cleanly is not an invitation.
-///
-/// Percent-decoding is hand-rolled on purpose. `URLComponents` decodes while it
-/// parses and silently merges repeated parameters, which is the wrong behaviour
-/// for a security boundary: a duplicate `node` must be refused, not last-one-wins.
 enum SetupUri {
-
-    /// One invitation, as a client reads it.
     struct Invitation: Equatable {
         var node: String
         var nodeName: String
@@ -19,8 +9,6 @@ enum SetupUri {
         var serverPin: ServerPin?
     }
 
-    /// Why an invitation was refused. The reason is for logs and tests; the UI
-    /// says one thing for every malformed invitation.
     enum Rejected: Error, Equatable {
         case notASetupURI
         case malformedParameter
@@ -43,10 +31,6 @@ enum SetupUri {
 
     static func parse(_ text: String) throws -> Invitation {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        // A URI is ASCII, and a specific ASCII at that: a bare space, a control
-        // character, or a non-ASCII character (a Chinese name not percent-encoded)
-        // is not a link this client reads — the same refusal the strict side gives,
-        // ahead of what the platform parser happens to tolerate.
         let allowed = CharacterSet(
             charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~!$&'()*+,;=:@/?%#[]"
         )
@@ -54,8 +38,6 @@ enum SetupUri {
         let prefix = "remote-everything://setup"
         guard trimmed.hasPrefix(prefix) else { throw Rejected.notASetupURI }
         let rest = String(trimmed.dropFirst(prefix.count))
-        // The host is `setup` and nothing else: a path, a second slash or a
-        // fragment is a shape this URI does not have.
         guard rest.hasPrefix("?") else { throw Rejected.notASetupURI }
         let query = String(rest.dropFirst())
 
@@ -82,9 +64,6 @@ enum SetupUri {
             throw Rejected.badInvitation
         }
 
-        // Both halves of a self-signed gateway's pin travel together or not at
-        // all: a client told to expect a certificate it cannot check is worse
-        // off than one told to trust the system.
         let fingerprint = parameters["fingerprint"]
         let publicKeyPin = parameters["public_key_pin"]
         guard (fingerprint == nil) == (publicKeyPin == nil) else { throw Rejected.badPins }
@@ -103,8 +82,6 @@ enum SetupUri {
         )
     }
 
-    // MARK: - Shapes (setup-uri.schema.json)
-
     static func isHex64(_ value: String) -> Bool {
         guard value.count == 64 else { return false }
         return value.allSatisfy { character in
@@ -112,9 +89,6 @@ enum SetupUri {
         }
     }
 
-    /// 1–80 Unicode code points, no C0 or DEL control characters, and not
-    /// padded with whitespace. Code points, not grapheme clusters: Go counts
-    /// runes and the three clients have to agree on the count.
     static func isValidNodeName(_ value: String) -> Bool {
         guard !value.isEmpty, value.unicodeScalars.count <= 80 else { return false }
         guard value == value.trimmingCharacters(in: .whitespacesAndNewlines) else { return false }
@@ -123,11 +97,6 @@ enum SetupUri {
         }
     }
 
-    /// `https://host[:port]` — scheme, host, optional port; no path, query or
-    /// fragment, and no credentials in the authority. An IPv6 host is bracketed
-    /// (`[::1]`, `[2001:db8::1]:8443`): the colons inside the brackets belong
-    /// to the host, so the split happens at the closing bracket, the way the
-    /// gateway's own origin parser (Go's `url.Parse`) reads it.
     static func isOrigin(_ value: String) -> Bool {
         let prefix = "https://"
         guard value.hasPrefix(prefix) else { return false }
@@ -138,9 +107,6 @@ enum SetupUri {
         let host: Substring
         let port: Substring?
         if authority.hasPrefix("[") {
-            // Bracketed IPv6: the host ends at the closing bracket; after it
-            // comes either nothing or the port the brackets were protecting
-            // from the host's own colons.
             guard let closing = authority.firstIndex(of: "]") else { return false }
             host = authority[authority.startIndex...closing]
             let literal = host.dropFirst().dropLast()
@@ -168,7 +134,6 @@ enum SetupUri {
         return true
     }
 
-    /// Base64url of 32 bytes: exactly 43 characters of the URL-safe alphabet.
     static func isInvitationToken(_ value: String) -> Bool {
         guard value.count == 43 else { return false }
         return value.allSatisfy { character in
@@ -180,7 +145,6 @@ enum SetupUri {
         }
     }
 
-    /// Standard base64 of a 32-byte digest: 43 characters plus one `=`.
     static func isBase64SHA256(_ value: String) -> Bool {
         guard value.count == 44, value.hasSuffix("=") else { return false }
         return value.dropLast().allSatisfy { character in
@@ -192,11 +156,6 @@ enum SetupUri {
         }
     }
 
-    // MARK: - Percent decoding
-
-    /// Form decoding: `%XX` is a byte, `+` is a space, everything else passes
-    /// through. Bytes are collected first and decoded as UTF-8 once, so a
-    /// multi-byte escape survives.
     static func percentDecode(_ value: String) throws -> String {
         let input = Array(value.utf8)
         var output: [UInt8] = []

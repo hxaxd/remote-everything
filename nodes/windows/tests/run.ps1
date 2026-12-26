@@ -165,6 +165,25 @@ try {
     $stopChildPid = [int](Get-Content -LiteralPath $stopChildPidFile)
     Assert-True ($null -eq (Get-Process -Id $stopChildPid -ErrorAction SilentlyContinue)) 'stop helper job reaps its descendant while the node remains alive'
 
+    $definition.adapter = 'function onStop() { throw new Error("fixture-stop-callback"); }'
+    $definition | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $definitionPath -Encoding utf8NoBOM
+    & $controlPath app set --state $stateRoot --file $definitionPath | Out-Null
+    Assert-True ($LASTEXITCODE -eq 0) 'the stop hook is registered'
+    Invoke-Control '{"action":"start","id":"fixture"}' | Out-Null
+    Wait-Port $appPort
+    Wait-Port $childPort
+    $removed = & $controlPath app remove --state $stateRoot fixture | ConvertFrom-Json
+    Assert-True ($removed.ok -and $removed.changed) 'removing a running application succeeds'
+    Wait-Port $appPort $false
+    Wait-Port $childPort $false
+    $removedAgain = & $controlPath app remove --state $stateRoot fixture | ConvertFrom-Json
+    Assert-True ($removedAgain.ok -and -not $removedAgain.changed) 'removing the application twice is idempotent'
+    $callbacks = Select-String -LiteralPath (Join-Path $stateRoot 'logs/control.log') -SimpleMatch 'fixture-stop-callback'
+    Assert-True (@($callbacks).Count -eq 1) 'the stop hook runs once and an exception does not prevent process cleanup'
+
+    & $controlPath app set --state $stateRoot --file $definitionPath | Out-Null
+    $restored = (Invoke-Control '{"action":"status","id":"fixture"}').Content | ConvertFrom-Json
+    Assert-True ($restored.code -eq 'stopped') 'registering a removed application does not enable it'
     Invoke-Control '{"action":"start","id":"fixture"}' | Out-Null
     Wait-Port $appPort
     Wait-Port $childPort
@@ -175,12 +194,7 @@ try {
     Wait-Port $childPort $false
     Assert-True (-not (Test-Port $appPort) -and -not (Test-Port $childPort)) 'Windows Job Object closes the managed process tree with the node'
 
-    $removed = (& $controlPath app remove --state $stateRoot fixture | ConvertFrom-Json)
-    Assert-True ($LASTEXITCODE -eq 0 -and $removed.ok -and $removed.changed) 'app remove deletes the application'
-    $removedAgain = (& $controlPath app remove --state $stateRoot fixture | ConvertFrom-Json)
-    Assert-True ($LASTEXITCODE -eq 0 -and $removedAgain.ok -and -not $removedAgain.changed) 'app remove is idempotent'
-
-    Write-Output '{"ok":true,"suite":"windows-node","semantics":29}'
+    Write-Output '{"ok":true,"suite":"windows-node","semantics":32}'
 }
 finally {
     if ($controlProcess -and -not $controlProcess.HasExited) { Stop-Process -Id $controlProcess.Id -Force -ErrorAction SilentlyContinue }

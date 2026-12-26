@@ -15,7 +15,6 @@ import java.util.Date
 import javax.net.ssl.SSLContext
 
 class IdentityKeyManagerTest {
-
     @Test
     fun `matches EC key for EC and EC_ prefixed key types`() {
         val keyPair = KeyPairGenerator.getInstance("EC").apply { initialize(256) }.generateKeyPair()
@@ -35,16 +34,13 @@ class IdentityKeyManagerTest {
         val material = Pkcs12.Material(keyPair.private, listOf(cert))
         val manager = IdentityKeyManager("my-alias", material, "https://gw.example.com")
 
-        // Matches EC and EC_EC
         assertArrayEquals(arrayOf("my-alias"), manager.getClientAliases("EC", null))
         assertArrayEquals(arrayOf("my-alias"), manager.getClientAliases("EC_EC", null))
         assertArrayEquals(arrayOf("my-alias"), manager.getClientAliases("ec_rsa", null))
 
-        // Rejects mismatched family like RSA
         assertArrayEquals(emptyArray(), manager.getClientAliases("RSA", null))
         assertNull(manager.chooseClientAlias(arrayOf("RSA"), null, null))
 
-        // Chooses alias when EC is in requested array
         assertNull(manager.chooseClientAlias(arrayOf("RSA", "EC"), null, null))
         val context = SSLContext.getDefault()
         assertEquals("my-alias", manager.chooseEngineClientAlias(arrayOf("RSA", "EC"), null,
@@ -52,7 +48,6 @@ class IdentityKeyManagerTest {
         assertNull(manager.chooseEngineClientAlias(arrayOf("EC"), null,
             context.createSSLEngine("outside.example.com", 443)))
 
-        // Correctly returns keys and chains only for its alias
         assertEquals(material.privateKey, manager.getPrivateKey("my-alias"))
         assertNull(manager.getPrivateKey("other-alias"))
         assertArrayEquals(material.chain.toTypedArray(), manager.getCertificateChain("my-alias"))

@@ -85,10 +85,6 @@ func (service *Trust) pairDevice(invitation string, payload pairPayload) (pairRe
 	if err != nil {
 		return pairResponse{}, validationError("invitation_denied")
 	}
-	// Which node the device is being admitted to is what the invitation says, and
-	// it is not something the device asks for: redeeming an invitation is what
-	// puts that node on it. A renewal keeps the nodes the device already holds,
-	// because renewing a credential is not a change of what it may reach.
 	nodes := []string{invite.NodeID}
 	if _, ok := service.nodeByID(invite.NodeID); !ok {
 		return pairResponse{}, validationError("invitation_denied")
@@ -204,7 +200,6 @@ func (service *Trust) pairHTTPHandler(writer http.ResponseWriter, request *http.
 	gatewaycore.WriteJSON(writer, http.StatusOK, result)
 }
 
-// WebPairResult is the result of redeeming an invitation for a web browser client.
 type WebPairResult struct {
 	Fingerprint string   `json:"fingerprint"`
 	DeviceName  string   `json:"device_name"`
@@ -212,16 +207,6 @@ type WebPairResult struct {
 	Nodes       []string `json:"nodes"`
 }
 
-// PairWebDevice redeems an invitation for a browser web client identified by
-// the client id it keeps. The address is where the request came from, which
-// the attempt is counted against: pairing is the one exchange where a
-// credential can be guessed at, and a browser redeems an invitation at no
-// lesser a door than an app does — the same limits, and the same delay before
-// a refusal, guard both.
-//
-// The client id names a browser; it is not an authorization credential.
-// Every pairing consumes a fresh invitation. Session renewal belongs to the
-// independently authenticated web unlock endpoint.
 func (service *Trust) PairWebDevice(address, invitation, clientID, deviceName string) (result WebPairResult, code string, err error) {
 	clientID = strings.ToLower(strings.TrimSpace(clientID))
 	if !validHex64.MatchString(clientID) {
@@ -245,7 +230,6 @@ func (service *Trust) PairWebDevice(address, invitation, clientID, deviceName st
 	return result, code, err
 }
 
-// pairWeb admits the named browser by consuming a fresh invitation.
 func (service *Trust) pairWeb(invitation, clientID, deviceName string) (WebPairResult, string, error) {
 	sum := sha256.Sum256([]byte("web:" + clientID))
 	fingerprint := hex.EncodeToString(sum[:])

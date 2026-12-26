@@ -1,19 +1,10 @@
 import Foundation
 import Security
 
-/// Where a gateway's credential lives, once the private key is no longer ours to
-/// export. An identity references its own Keychain entry; pending replacements
-/// use separate entries until admitted, so cancellation preserves live keys.
-///
-/// Used from the main thread only: the import cache is not synchronised, and the
-/// one place a credential is needed off the main thread (a TLS challenge) is
-/// handed a credential that was resolved before the request started.
+// Keep pending credentials separate so cancellation leaves the active identity intact. The cache is main-thread only.
 final class IdentityVault {
-
     enum Failure: Error, Equatable {
-        /// No credential is stored for this origin: the identity is an orphan.
         case missingCredential
-        /// The stored credential could not be opened or is not a usable pair.
         case unusableCredential
     }
 
@@ -27,13 +18,10 @@ final class IdentityVault {
         self.keychain = keychain
     }
 
-    /// The Keychain account an origin's credential is filed under.
     static func alias(forOrigin origin: String) -> String {
         Digest.originAlias(origin)
     }
 
-    /// Writes a newly issued credential as one item, and returns the reference to
-    /// keep. The password never leaves this call.
     @discardableResult
     func store(origin: String, pkcs12: Data, password: String) throws -> String {
         let alias = IdentityVault.alias(forOrigin: origin)
@@ -43,8 +31,6 @@ final class IdentityVault {
         return alias
     }
 
-    /// Whether an origin's credential is present. This is what a profile is
-    /// checked against: a profile whose credential is gone is an orphan.
     func hasCredential(origin: String) -> Bool {
         keychain.exists(alias: IdentityVault.alias(forOrigin: origin))
     }
@@ -56,8 +42,6 @@ final class IdentityVault {
         return alias
     }
 
-    /// Loads the device credential for an origin, re-importing it when the cache
-    /// does not hold it yet.
     func credential(origin: String) throws -> DeviceCredential {
         try credential(aliasRef: IdentityVault.alias(forOrigin: origin))
     }
@@ -75,8 +59,6 @@ final class IdentityVault {
         }
     }
 
-    /// Resolves and caches a credential ahead of the traffic that needs it, so a
-    /// TLS challenge is answered without a re-import in the middle of a handshake.
     @discardableResult
     func prepare(origin: String) -> DeviceCredential? {
         do {
@@ -87,7 +69,6 @@ final class IdentityVault {
     }
     func prepare(aliasRef: String) -> DeviceCredential? { try? credential(aliasRef: aliasRef) }
 
-    /// Deletes an origin's credential. The reference and the material go together.
     func forget(origin: String) {
         let alias = IdentityVault.alias(forOrigin: origin)
         versions[alias,default:0] += 1
@@ -95,7 +76,6 @@ final class IdentityVault {
         _ = imported.removeValue(forKey: alias)
     }
 
-    /// Drops a credential that no identity and no staged setup refers to any more.
     func forget(aliasRef: String) {
         versions[aliasRef,default:0] += 1
         keychain.delete(alias: aliasRef)

@@ -42,8 +42,6 @@ func TestInvitationPairingIsSingleUseAndPending(t *testing.T) {
 	if err != nil || record.Status != "pending" || record.PendingExpiresAt == "" {
 		t.Fatalf("unexpected pending record: %+v %v", record, err)
 	}
-	// Redeeming an invitation is what puts the node it was issued for on the
-	// device: the client never asks for one.
 	if len(record.Nodes) != 1 || record.Nodes[0] != testNodeIDs[0] {
 		t.Fatalf("the invitation did not decide what the device holds: %+v", record.Nodes)
 	}
@@ -161,8 +159,6 @@ func TestDeviceRecordStateCombinationsAreStrict(t *testing.T) {
 	if err := validateDeviceRecord(replacementRevocation); err == nil {
 		t.Fatal("device accepted itself as replacement")
 	}
-	// A device says which nodes it holds even when that is none: a record that
-	// does not is one whose permissions were not written down.
 	unnamed := valid[1]
 	unnamed.Nodes = nil
 	if err := validateDeviceRecord(unnamed); err == nil {
@@ -178,8 +174,6 @@ func TestDeviceRecordStateCombinationsAreStrict(t *testing.T) {
 	if err := validateDeviceRecord(malformed); err == nil {
 		t.Fatal("device holding a node that is not an id was accepted")
 	}
-	// And a device that holds no node at all is coherent: an operator can take
-	// every node away from it without revoking the credential it keeps.
 	none := valid[1]
 	none.Nodes = []string{}
 	if err := validateDeviceRecord(none); err != nil {
@@ -238,8 +232,6 @@ func TestInvitationTimestampOrderIsStrict(t *testing.T) {
 	if err := validateInvitation(record); err != nil {
 		t.Fatalf("valid invitation rejected: %v", err)
 	}
-	// An invitation is for one node, and that node is named by its id: one that
-	// names none, or names something that is not an id, opens nothing.
 	for name, broken := range map[string]invitationRecord{
 		"no node":      func() invitationRecord { value := record; value.NodeID = ""; return value }(),
 		"short node":   func() invitationRecord { value := record; value.NodeID = "Desk"; return value }(),
@@ -300,8 +292,6 @@ func TestDeviceRenewalApprovesReplacementAndRevokesOldCredential(t *testing.T) {
 	if oldRecord.ReplacedByFingerprint != replacement.CertificateFingerprint {
 		t.Fatal("renewal revocation is not tied to the replacement fingerprint")
 	}
-	// The replacement holds what the credential it replaced held: renewing is not
-	// a change of what the device may reach.
 	if strings.Join(newRecord.Nodes, ",") != strings.Join(oldRecord.Nodes, ",") {
 		t.Fatalf("renewal changed what the device holds: %v -> %v", oldRecord.Nodes, newRecord.Nodes)
 	}
@@ -345,8 +335,6 @@ func TestDeviceRenewalApprovesReplacementAndRevokesOldCredential(t *testing.T) {
 	}
 }
 
-// A renewal replaces a credential and nothing else, so the node it names is one
-// the device already holds.
 func TestRenewalIsRefusedForANodeTheDeviceDoesNotHold(t *testing.T) {
 	fixture := newGatewayFixture(t, false)
 	paired := fixture.pair(t, 0)
@@ -368,8 +356,6 @@ func TestExpiredPendingDeviceIsCleaned(t *testing.T) {
 	if err := fixture.trust.writeDeviceRecord(record); err != nil {
 		t.Fatal(err)
 	}
-	// Reading the store is not what cleans it: a device that never finished
-	// pairing is removed by the sweep, which is what a gateway runs when it opens.
 	if records, err := fixture.trust.loadDeviceRecords(); err != nil || len(records) != 1 {
 		t.Fatalf("reading the store changed it: %+v %v", records, err)
 	}
@@ -472,10 +458,6 @@ func TestPairRateLimitBlocksExcessRequests(t *testing.T) {
 	}
 }
 
-// A browser pairs at no lesser a door than an app does: the same limits count
-// its attempts, a refusal costs it the same delay, and what it leaves behind is
-// a record that says what it is — a web device, holding no certificate and no
-// credential for anyone to re-read.
 func TestWebPairingIsLimitedAndStoresNoCredential(t *testing.T) {
 	fixture := newGatewayFixture(t, false)
 	service := fixture.trust
@@ -494,15 +476,12 @@ func TestWebPairingIsLimitedAndStoresNoCredential(t *testing.T) {
 	if err != nil || invite.Kind != deviceKindWeb || invite.CredentialPasswordHash != "" || invite.CredentialPKCS12 != "" {
 		t.Fatalf("the web redemption kept a credential: %+v %v", invite, err)
 	}
-	// An existing browser identifier cannot bypass a fresh invitation.
 	for _, denied := range []string{"not-an-invitation", invitation} {
 		_, code, err := service.PairWebDevice("192.168.1.2", denied, clientID, "Web Phone")
 		if err == nil || code != "invitation_denied" {
 			t.Fatalf("identifier bypassed invitation: %q %v", code, err)
 		}
 	}
-	// And the attempts are counted. The invitation is spent, so every attempt
-	// here is refused — until the door itself says enough.
 	var last string
 	for range pairRateMaxPerIP {
 		_, last, _ = service.PairWebDevice("192.168.1.3", invitation, strings.Repeat("cd", 32), "Web Phone")
@@ -515,8 +494,6 @@ func TestWebPairingIsLimitedAndStoresNoCredential(t *testing.T) {
 	}
 }
 
-// Revoking a device ends, in the same breath, what the gateway keeps for it at
-// its edges. The trust refuses the device on its own; this is the rest.
 func TestRevokingADeviceEndsWhatIsKeptForIt(t *testing.T) {
 	fixture := newGatewayFixture(t, false)
 	ended := []string{}
@@ -526,7 +503,6 @@ func TestRevokingADeviceEndsWhatIsKeptForIt(t *testing.T) {
 	}
 	service := fixture.trust
 
-	// The credential a renewal replaced is ended when its replacement activates.
 	paired := fixture.pair(t, 0)
 	fixture.admit(t, paired.CertificateFingerprint, 0)
 	renew := func(t *testing.T, fingerprint string) string {
@@ -551,7 +527,6 @@ func TestRevokingADeviceEndsWhatIsKeptForIt(t *testing.T) {
 		t.Fatalf("the replaced credential's edges were not cut: %v", ended)
 	}
 
-	// And so is a credential revoked outright.
 	other := fixture.pair(t, 1)
 	fixture.admit(t, other.CertificateFingerprint, 1)
 	if err := fixture.trust.deviceRevoke(other.CertificateFingerprint, "", io.Discard); err != nil {

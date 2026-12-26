@@ -9,16 +9,10 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
 
-/**
- * Update check against the published release manifest. Deliberately decoupled
- * from any gateway: an unpaired device can check too. The manifest is the
- * single source of truth all three platforms are versioned from.
- */
 class UpdateChecker(
     private val manifestUrl: String = DEFAULT_MANIFEST_URL,
     private val client: OkHttpClient = defaultClient(),
 ) {
-
     @Serializable
     data class ReleaseManifest(
         val schema: Int,

@@ -1,11 +1,3 @@
-// Package tunnelbootstrap is the material a gateway's tunnel runs on:
-// the token the tunnel server authenticates clients with, the authority it
-// issues client identities from, and the identity each node's tunnel agent presents.
-//
-// Both gateway shapes can have a tunnel. A node never reads any of it:
-// the gateway keeps the server half on its own machine, and
-// only each node's own material travels in the handover bundle that machine is
-// given.
 package tunnelbootstrap
 
 import (
@@ -37,36 +29,20 @@ const (
 	TunnelClientKeyName  = "tunnel-client.key.pem"
 	TunnelServerCertName = "tunnel-server.crt.pem"
 	TunnelServerKeyName  = "tunnel-server.key.pem"
-	// TunnelServerName is authenticated by the installation's own CA. It is a
-	// TLS identity, not a DNS lookup; agents may dial a literal IP address.
-	TunnelServerName = "remote-everything-frps"
-	// TunnelMaterialDir is the directory inside the handover bundle that holds
-	// what the tunnel agent on the node machine reads.
+	// TunnelServerName identifies the certificate even when the endpoint is an IP address.
+	TunnelServerName  = "remote-everything-frps"
 	TunnelMaterialDir = "frpc"
 )
 
-// NodeTunnelHost and NodeTunnelPort are where a gateway reaches a node over its
-// own tunnel: the node's tunnel agent publishes the node's control port on the
-// tunnel server's loopback, and this is the address the gateway dials and the
-// port the agent is told to publish. What a gateway records is the address, and
-// the port in it is what the node's own tunnel configuration has to publish.
 const (
 	NodeTunnelHost = "127.0.0.1"
 	NodeTunnelPort = 58628
 )
 
-// FRPSPort is the port a tunnel server prefers to serve on. Both shapes
-// reserve a listener for it — a LAN entrance on every interface of its own
-// machine, a public gateway on its loopback — and a port repair moves it back
-// here first.
 const FRPSPort = 58630
 
 var hex64 = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
-// GatewayMaterial is the tunnel material a gateway owns on its own machine: the
-// token the tunnel server authenticates clients with and the tunnel CA it issues
-// client identities from. Only its public CA certificate and shared token travel
-// to the tunnel agent; the tunnel CA private key never leaves the gateway.
 type GatewayMaterial struct {
 	InstallationID string
 	FRPSToken      string
@@ -77,10 +53,6 @@ type GatewayMaterial struct {
 	CAKeyFile      string
 }
 
-// TunnelMaterial is the pile the tunnel agent on the node machine runs on: the
-// token it authenticates to the tunnel server with and the client identity it
-// presents. The gateway issues it and hands it over in the bundle; the node
-// itself never reads it.
 type TunnelMaterial struct {
 	Directory       string
 	TokenFile       string
@@ -166,9 +138,7 @@ func ensureToken(path string) (string, error) {
 	return value, atomicfile.Write(path, []byte(value+"\n"), 0o600)
 }
 
-// EnsureGatewayMaterial brings up what the tunnel server and the 443 entrance in
-// front of this gateway read, creating the tunnel CA and the token when they are
-// not there yet and validating them when they are.
+// EnsureGatewayMaterial creates missing tunnel credentials and validates existing ones.
 func EnsureGatewayMaterial(root, installationID string) (GatewayMaterial, error) {
 	if !filepath.IsAbs(root) || !hex64.MatchString(installationID) {
 		return GatewayMaterial{}, errors.New("invalid gateway bootstrap input")
@@ -243,8 +213,6 @@ func EnsureGatewayMaterial(root, installationID string) (GatewayMaterial, error)
 	return material, nil
 }
 
-// tunnelMaterialDirectory returns the directory inside the handover bundle that
-// the tunnel agent's material travels in, creating it.
 func tunnelMaterialDirectory(bootstrapDir string, material GatewayMaterial) (string, error) {
 	if !filepath.IsAbs(bootstrapDir) {
 		return "", errors.New("bootstrap path must be absolute")
@@ -279,8 +247,6 @@ func writeAgentTrust(delivered TunnelMaterial, material GatewayMaterial) error {
 	return atomicfile.Write(delivered.CACertFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: material.CACertificate.Raw}), 0o644)
 }
 
-// validTunnelClient reports whether a certificate is a current client identity
-// issued by this tunnel CA.
 func validTunnelClient(certificate *x509.Certificate, material GatewayMaterial, now time.Time) bool {
 	if certificate.IsCA || certificate.Subject.CommonName != "remote-everything-tunnel-"+material.InstallationID ||
 		certificate.KeyUsage&x509.KeyUsageDigitalSignature == 0 ||
@@ -293,10 +259,7 @@ func validTunnelClient(certificate *x509.Certificate, material GatewayMaterial, 
 	return err == nil
 }
 
-// EnsureTunnelMaterial writes the tunnel agent's material into the handover
-// bundle, issuing a client identity only when there is none yet. It never
-// rotates an identity that already exists: a tunnel agent already running has to
-// keep authenticating with the files it was started with.
+// EnsureTunnelMaterial reuses an existing client identity so running agents can still authenticate.
 func EnsureTunnelMaterial(bootstrapDir string, material GatewayMaterial) (TunnelMaterial, error) {
 	directory, err := tunnelMaterialDirectory(bootstrapDir, material)
 	if err != nil {
@@ -332,10 +295,7 @@ func EnsureTunnelMaterial(bootstrapDir string, material GatewayMaterial) (Tunnel
 	return RenewTunnelMaterial(bootstrapDir, material)
 }
 
-// RenewTunnelMaterial issues a fresh client identity from the same tunnel CA,
-// replacing both files in the handover bundle. The CA is unchanged, so the
-// identity being replaced stays valid until the agent on the node machine is
-// pointed at the newly delivered files and restarted.
+// RenewTunnelMaterial issues a new client identity under the same CA. The old certificate remains valid.
 func RenewTunnelMaterial(bootstrapDir string, material GatewayMaterial) (TunnelMaterial, error) {
 	directory, err := tunnelMaterialDirectory(bootstrapDir, material)
 	if err != nil {

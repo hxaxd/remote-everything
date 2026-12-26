@@ -1,13 +1,6 @@
-// Reusable UI components and style helpers for HarmonyOS screens.
-
 import { Palette, LIGHT, DARK, Metrics, TypeScale, withAlpha, tileAlpha, MONO_FAMILY } from '../theme/Tokens';
 import { AppState, NodeStatus } from '../../core/model/Models';
 
-/**
- * The way a screen answers another screen: a fade, not a slide — the crossfade the
- * other clients use between screens. Applied to every destination's own content; the
- * Navigation's system slide is suppressed in AppRoot.
- */
 export const SCREEN_FADE: TransitionEffect = TransitionEffect.OPACITY
   .animation({ duration: 220, curve: Curve.EaseInOut });
 
@@ -15,8 +8,6 @@ export function palette(dark: boolean): Palette {
   return dark ? DARK : LIGHT;
 }
 
-/** The colour a node's state is written in: the path colour when it is up, grey when
- * it is not — offline and stopped are never red (style.md §2). */
 export function nodeTone(status: NodeStatus, dark: boolean): string {
   const colors = palette(dark);
   if (status === NodeStatus.OnlineLan) {
@@ -42,10 +33,6 @@ export function appTone(state: AppState, dark: boolean): string {
   return colors.offline;
 }
 
-/** A page header: a title, the path a node is reached by, and up to three quiet
- * icon actions, read left to right — the home screen's refresh, add and settings
- * sit in the three slots in that order, as system symbols the platform draws. An
- * optional leading slot is where a sub-screen's way back is drawn. */
 @ComponentV2
 export struct Header {
   @Param title: string = '';
@@ -118,7 +105,6 @@ export struct Header {
   }
 }
 
-/** A status badge: the words in the semantic colour, the background a wash of it. */
 @ComponentV2
 export struct StateBadge {
   @Param label: string = '';
@@ -136,7 +122,6 @@ export struct StateBadge {
   }
 }
 
-/** An application's icon: its emoji on a wash of its own accent colour. */
 @ComponentV2
 export struct IconTile {
   @Param icon: string = '';
@@ -155,8 +140,6 @@ export struct IconTile {
   }
 }
 
-/** The empty state: a line about now, a line about what to do, one way to do it.
- * No illustration — three lines of text, the way the other clients draw it. */
 @ComponentV2
 export struct EmptyState {
   @Param title: string = '';
@@ -197,8 +180,6 @@ export struct EmptyState {
   }
 }
 
-/** A full-width explanation with one or two ways out: the offline and unauthorized
- * pages, and the web host's failed state — where the two ways are retry, and leave. */
 @ComponentV2
 export struct Notice {
   @Param title: string = '';
@@ -255,7 +236,6 @@ export struct Notice {
   }
 }
 
-/** One row of a settings group: a label, a value, and whether it is the chosen one. */
 @ComponentV2
 export struct ChoiceRow {
   @Param label: string = '';
@@ -287,7 +267,6 @@ export struct ChoiceRow {
   }
 }
 
-/** A label and a value, for the settings that only report something. */
 @ComponentV2
 export struct DetailRow {
   @Param label: string = '';
@@ -314,7 +293,6 @@ export struct DetailRow {
   }
 }
 
-/** A group heading: a quiet line above a group of rows. */
 @ComponentV2
 export struct SectionHeader {
   @Param label: string = '';
@@ -329,7 +307,6 @@ export struct SectionHeader {
   }
 }
 
-/** A thin progress line. The loading indicator is never the pull gesture's spinner. */
 @ComponentV2
 export struct BusyLine {
   @Param visible: boolean = false;

@@ -1,19 +1,7 @@
 import Foundation
 import Security
 
-/// The one Keychain item an origin's credential lives in: the PKCS#12 bytes and
-/// the one-shot password that opens them, together.
-///
-/// Together is the point. Two items would leave a window in which one exists
-/// without the other, and a credential that cannot be opened is worse than no
-/// credential at all. One item is written in one call and deleted in one call.
-///
-/// `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`: usable while the app is
-/// in the background after the first unlock, never synced to iCloud, never
-/// carried to another device by a backup. Changing phones means pairing again.
-/// What an identity's credential lives in. The Keychain is the real one; a test
-/// gives the vault an in-memory store so a simulator build without entitlements
-/// can still exercise pairing.
+// One Keychain item keeps the PKCS#12 and its password in sync.
 protocol CredentialStorage {
     func store(alias: String, pkcs12: Data, password: String) throws
     func load(alias: String) -> (pkcs12: Data, password: String)?
@@ -22,14 +10,11 @@ protocol CredentialStorage {
 }
 
 final class KeychainCredentialStore: CredentialStorage {
-
     enum Failure: Error, Equatable {
         case writeFailed(OSStatus)
         case malformedRecord
     }
 
-    /// What one item holds. Versioned so a future change can be told apart
-    /// rather than misread.
     private struct Record: Codable {
         var schema: Int
         var password: String
@@ -49,8 +34,6 @@ final class KeychainCredentialStore: CredentialStorage {
         let encoder = JSONEncoder()
         guard let payload = try? encoder.encode(record) else { throw Failure.malformedRecord }
 
-        // Replace, never update: the old item is gone before the new one exists,
-        // so a half-written credential is not something a reader can find.
         delete(alias: alias)
 
         let query: [String: Any] = [

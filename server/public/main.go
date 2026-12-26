@@ -11,11 +11,6 @@ import (
 	"github.com/hxaxd/remote-everything/internal/gateway/entrance"
 )
 
-// requireLinux refuses to run this shape anywhere else. It is not only what is
-// released for it that is Linux: the account a systemd unit runs it as owns its
-// state, a systemd timer keeps its tunnel alive, and the 443 entrance in front
-// of it is claimed and inspected through Linux. Elsewhere it would start and
-// never be deployable, which is worse than not starting.
 func requireLinux(goos string) error {
 	if goos != "linux" {
 		return fmt.Errorf("a public gateway runs on Linux, not on %s", goos)
@@ -45,8 +40,6 @@ func main() {
 		}
 		return
 	}
-	// The commands every gateway has: opening the state is what tells this one
-	// apart from the other shape, and nothing after that does.
 	open := func(root string) (entrance.Gateway, error) { return openPublicService(root) }
 	if handled, code := entrance.Run(args, open, os.Stdout, os.Stderr); handled {
 		os.Exit(code)

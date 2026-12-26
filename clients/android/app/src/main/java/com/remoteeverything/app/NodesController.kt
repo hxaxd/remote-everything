@@ -23,42 +23,24 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 
-/**
- * The node list as a device sees it: every gateway it paired with is asked what
- * that device may reach, and the answers are merged into one list. Asking is
- * also the probe — the same request that says which nodes there are says which
- * path answered, which is why path selection costs no extra traffic. A gateway
- * that is unreachable now had nodes a moment ago: the in-memory last answers
- * and the on-disk cache are what a cold start shows before the first probe.
- */
 class NodesController(
     private val clientFactory: (Identity) -> GatewayClient?,
     private val cache: NodeCacheStore? = null,
     private val clock: () -> Long = System::currentTimeMillis,
-    /** Whether this phone has any network to send on at all, asked when a probe fails. */
     private val offline: () -> Boolean = { false },
     private val onPathChanged: (String, String, Boolean) -> Unit = { _, _, _ -> },
 ) {
-
     private val selector = PathSelector.Cache()
 
     private val lock = Any()
 
-    /** Per gateway, the last answer that arrived; also what is written to the cache. */
     private val lastGoodAnswers = mutableMapOf<String, NodesResponse>()
 
-    /** Per gateway, when it last answered — what "last answer" means in a report. */
     private val lastAnswerAt = mutableMapOf<String, Long>()
 
-    /**
-     * Per gateway, why it is not answering now. A gateway that answers has no
-     * entry: the presence of one is what a screen shows a reason for, and what
-     * makes the copy-the-report action appear on that connection.
-     */
     private val troubleState = MutableStateFlow<Map<String, LinkTrouble>>(emptyMap())
     val trouble: StateFlow<Map<String, LinkTrouble>> = troubleState
 
-    /** Per gateway, the last few failed probes, newest first. */
     private val failedProbes = mutableMapOf<String, MutableList<LinkAttempt>>()
 
     private var cacheLoaded = false
@@ -66,7 +48,6 @@ class NodesController(
     private val liveIdentities = mutableMapOf<String, Identity>()
     private val pathResults = mutableMapOf<Pair<String, String>, Boolean>()
 
-    /** Called under lock before reading or replacing the combined cache. */
     private fun loadCacheLocked() {
         if (!cacheLoaded) {
             lastGoodAnswers.putAll(cache?.load().orEmpty())
@@ -124,11 +105,6 @@ class NodesController(
         }
     }
 
-    /**
-     * A gateway that answers again has nothing to report: the run of failures ends
-     * here, and with it the reason it was failing — the screen that offered to copy
-     * a report stops offering, which is the point of keeping this at all.
-     */
     private fun recordAnswer(origin: String, epoch: Long, response: NodesResponse) {
         synchronized(lock) {
             if (epochs[origin] != epoch) return
@@ -136,8 +112,7 @@ class NodesController(
             lastGoodAnswers[origin] = response
             lastAnswerAt[origin] = clock()
             failedProbes.remove(origin)
-            // Persist the complete cache while holding the same lock: independent
-            // gateway probes must not race over AtomicFile's shared temporary file.
+            // Concurrent gateway probes share a single temporary cache file. Hold the lock through the write.
             cache?.save(HashMap(lastGoodAnswers))
         }
         troubleState.update { current ->
@@ -145,11 +120,6 @@ class NodesController(
         }
     }
 
-    /**
-     * One more failure on the same run: counted, dated from where the run began,
-     * and described by the latest failure rather than the first — a phone that
-     * walked out of its Wi-Fi is still failing, but it is failing differently.
-     */
     private fun recordFailure(origin: String, epoch: Long, failure: LinkFailure) {
         val now = clock()
         val lastGood: Long?
@@ -178,12 +148,10 @@ class NodesController(
         }
     }
 
-    /** The failed probes of one gateway, newest first: the run a report shows. */
     fun failedProbesFor(origin: String): List<LinkAttempt> = synchronized(lock) {
         failedProbes[origin]?.toList().orEmpty()
     }
 
-    /** When this gateway last answered, as far as this run of the app remembers. */
     fun lastAnswerFor(origin: String): Long? = synchronized(lock) {
         lastAnswerAt[origin]
     }
@@ -193,7 +161,6 @@ class NodesController(
         latencyMs = probe?.latencyMs,
     )
 
-    /** Which path a node is reached by right now: private before public, fast before slow. */
     fun choosePath(node: Node, networkKey: String): Path? = selector.resolve(withPathResults(node), networkKey)
 
     fun pathsFor(node: Node, networkKey: String): List<Path> {
@@ -214,13 +181,10 @@ class NodesController(
         })
     }
 
-    /** The path a node is reached by right now, which is also what the row shows. */
     fun pathFor(node: Node, networkKey: String): Path? = choosePath(node, networkKey)
 
-    /** Which gateway a node is reached through right now; null when none answers. */
     fun originFor(node: Node, networkKey: String): String? = pathFor(node, networkKey)?.origin
 
-    /** What a node's reachability is called, derived from the path chosen right now. */
     fun statusOf(node: Node, networkKey: String): NodeStatus = when (val path = pathFor(node, networkKey)) {
         null -> NodeStatus.OFFLINE
         else -> when {
@@ -230,18 +194,12 @@ class NodesController(
         }
     }
 
-    /** The client that reaches one origin, for the traffic that is not a node list. */
     fun clientFor(identity: Identity): GatewayClient? = clientFactory(identity)
 
-    /**
-     * Forgets which path was chosen for one node: the network it was chosen on is
-     * not the network this phone is on any more (AppModel.networkChanged).
-     */
     fun dropChoice(nodeId: String) {
         selector.invalidate(nodeId)
     }
 
-    /** Drops one origin from memory and on-disk node cache when forgotten. */
     fun drop(origin: String) {
         synchronized(lock) {
             epochs[origin] = (epochs[origin] ?: 0) + 1

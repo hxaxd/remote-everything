@@ -4,14 +4,15 @@ import com.remoteeverything.core.api.NodeDto
 import com.remoteeverything.core.api.NodesResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.IOException
 
 class NodeCacheStoreTest {
-
     @get:Rule
     val tempFolder = TemporaryFolder()
 
@@ -44,10 +45,22 @@ class NodeCacheStoreTest {
         assertEquals("Desktop", loaded["https://gw1.example.com"]?.nodes?.get(0)?.name)
         assertEquals("Server", loaded["https://gw2.example.com"]?.nodes?.get(0)?.name)
 
-        // Saving empty map deletes cache file
+        store.save(mapOf("https://gw1.example.com" to nodes2))
+        assertEquals(mapOf("https://gw1.example.com" to nodes2), NodeCacheStore(cacheFile).load())
+
         store.save(emptyMap())
         assertFalse(cacheFile.exists())
         assertEquals(emptyMap<String, NodesResponse>(), store.load())
+    }
+
+    @Test
+    fun `a cache write cannot remove a directory occupying its destination`() {
+        val directory = tempFolder.newFolder("nodes_cache.json")
+        val store = NodeCacheStore(directory)
+        assertThrows(IOException::class.java) {
+            store.save(mapOf("https://gw.example.com" to NodesResponse(ok = true, nodes = emptyList())))
+        }
+        assertTrue(directory.isDirectory)
     }
 
     @Test

@@ -7,8 +7,8 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/hxaxd/remote-everything/internal/gateway/gatewaycore"
 	"github.com/hxaxd/remote-everything/internal/infra/atomicfile"
+	"github.com/hxaxd/remote-everything/internal/protocol/wire"
 	qrcode "github.com/skip2/go-qrcode"
 )
 
@@ -18,31 +18,15 @@ var (
 	publicKeyPinPattern = regexp.MustCompile(`^[A-Za-z0-9+/]{43}=$`)
 )
 
-// Build renders the URI a gateway delivers an invitation in.
-//
-// The invitation is what every URI carries: it is the secret a device redeems for
-// a credential, and it is the only thing that admits one. Beside it, the URI says
-// which node the invitation opens a door to and what its operator calls it — an
-// invitation is for one node, and a device that has not redeemed anything yet
-// still knows what it is being given — and where that gateway's clients dial it.
-// A gateway that serves a certificate of its own pins it as well, because nothing
-// else signs that gateway and its clients have nowhere else to learn which
-// certificate to expect.
-//
-// What a URI does not carry is a version or a shape: an invitation describes one
-// gateway and one node, and a client reads that description rather than a name for
-// it. The node's label is `node_name` rather than `name`, because the name an
-// operator passed the command under is the device's, and two names in one document
-// have to be told apart.
 func Build(nodeID, nodeName, origin, invitation, certificateFingerprint, publicKeyPin string) (string, error) {
 	if !hex64.MatchString(nodeID) {
 		return "", errors.New("invalid node id")
 	}
 	nodeName = strings.TrimSpace(nodeName)
-	if !gatewaycore.ValidNodeName(nodeName) {
+	if !wire.ValidNodeName(nodeName) {
 		return "", errors.New("invalid node name")
 	}
-	normalizedOrigin, err := gatewaycore.NormalizeOrigin(origin)
+	normalizedOrigin, err := wire.NormalizeOrigin(origin)
 	if err != nil {
 		return "", err
 	}
@@ -55,10 +39,6 @@ func Build(nodeID, nodeName, origin, invitation, certificateFingerprint, publicK
 		"origin":     {normalizedOrigin},
 		"invitation": {invitation},
 	}
-	// A gateway that serves a certificate of its own pins it, and both halves of
-	// that pin are required together: a client that is told to expect a
-	// certificate it cannot check would be worse off than one told to trust the
-	// system.
 	if certificateFingerprint != "" || publicKeyPin != "" {
 		if !hex64.MatchString(certificateFingerprint) || !publicKeyPinPattern.MatchString(publicKeyPin) {
 			return "", errors.New("invalid setup certificate pins")

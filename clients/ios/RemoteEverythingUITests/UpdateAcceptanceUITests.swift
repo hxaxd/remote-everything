@@ -53,7 +53,6 @@ final class UpdateAcceptanceUITests: XCTestCase {
         capture("u01-one-check")
     }
 
-
     func testRecoveryAfterTemporaryFailure() throws {
         app.launchEnvironment["RE_UPDATE_MANIFEST_URL"] = "http://127.0.0.1:59030/flip.json"
         app.launch()
@@ -90,8 +89,6 @@ final class UpdateAcceptanceUITests: XCTestCase {
         cancel.tap()
         XCTAssertTrue(origin.exists, "cancelling the confirmation removed the connection")
     }
-
-    // MARK: - Helpers
 
     private func check(path: String, expected: String, name: String) throws {
         app.launchEnvironment["RE_UPDATE_MANIFEST_URL"] = "http://127.0.0.1:59030/\(path)"

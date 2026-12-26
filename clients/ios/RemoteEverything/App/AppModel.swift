@@ -4,13 +4,8 @@ import UIKit
 import SwiftUI
 import UIKit
 
-/// The app's single coordinator: coordinates state across Controllers and exposes
-/// unified state for SwiftUI views.
 @MainActor
 final class AppModel: ObservableObject {
-
-    // MARK: - Published UI state
-
     @Published private(set) var settings: ClientSettings
     @Published var notice: Notice?
     @Published var isShowingSettings = false
@@ -19,7 +14,6 @@ final class AppModel: ObservableObject {
     @Published var presentedApplication: PresentedApplication?
     @Published private(set) var updateState: UpdateState = .idle
 
-    // S2 View Bindings (delegated to pairingSession)
     var isAddingNode: Bool {
         get { pairingSession.isAddingNode }
         set { pairingSession.isAddingNode = newValue }
@@ -33,13 +27,9 @@ final class AppModel: ObservableObject {
         set { pairingSession.deviceNameDraft = newValue }
     }
 
-    // MARK: - Controllers
-
     let nodesController: NodesController
     let catalogController: CatalogController
     let pairingSession: PairingSession
-
-    // MARK: - Collaborators
 
     private let store: ClientStore
     private let vault: IdentityVault
@@ -51,8 +41,6 @@ final class AppModel: ObservableObject {
 
     private var refreshLoop: Task<Void, Never>?
     private var cancellables = Set<AnyCancellable>()
-
-    // MARK: - Forwarded Properties for Views
 
     var identities: [Identity] { nodesController.identities }
     var nodes: [Node] { nodesController.nodes }
@@ -110,7 +98,6 @@ final class AppModel: ObservableObject {
         )
         self.pairingSession = pairingSess
 
-        // Wire event handlers between controllers
         catalogCtrl.onNotice = { [weak self] notice in
             self?.notice = notice
         }
@@ -121,7 +108,6 @@ final class AppModel: ObservableObject {
             self?.catalogController.setCatalog(.ready(catalog.applicationInfos), forNodeID: nodeID)
         }
 
-        // Propagate objectWillChange from child controllers to AppModel
         nodesCtrl.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellables)
@@ -134,8 +120,6 @@ final class AppModel: ObservableObject {
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellables)
     }
-
-    // MARK: - Lifecycle
 
     func start() {
         SystemLanguage.recapture()
@@ -193,8 +177,6 @@ final class AppModel: ObservableObject {
         }
     }
 
-    // MARK: - Nodes
-
     func refreshNodes() async {
         await nodesController.refreshNodes()
     }
@@ -216,8 +198,6 @@ final class AppModel: ObservableObject {
     func nodeCount(forIdentity identity: Identity) -> Int {
         nodesController.nodeCount(forIdentity: identity)
     }
-
-    // MARK: - Catalog & App Control
 
     func beginCatalogPolling(nodeID: String) {
         catalogController.beginCatalogPolling(nodeID: nodeID)
@@ -242,8 +222,6 @@ final class AppModel: ObservableObject {
     func resolveWebTarget(nodeID: String, appID: String) async throws -> WebTarget {
         try await catalogController.resolveWebTarget(nodeID: nodeID, appID: appID)
     }
-
-    // MARK: - S2 Pairing
 
     func beginAddNode() {
         pairingSession.beginAddNode()
@@ -302,8 +280,6 @@ final class AppModel: ObservableObject {
         PairingSession.defaultDeviceName()
     }
 
-    // MARK: - S5 Settings
-
     var preferredColorScheme: ColorScheme? {
         switch settings.appearance {
         case .system: return nil
@@ -312,7 +288,6 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// The window's own appearance. `unspecified` is "whatever the system is".
     var interfaceStyle: UIUserInterfaceStyle {
         switch settings.appearance {
         case .system: return .unspecified
@@ -334,10 +309,6 @@ final class AppModel: ObservableObject {
 
     func forget(origin: String) async {
         guard identities.contains(where: { $0.origin == origin }) else { return }
-        // A pairing staged against this gateway is part of what is being
-        // forgotten: its row, its resume file and the credential it names go
-        // with the identity (behavior README — forgetting does not leave a
-        // half-pairing behind).
         pairingSession.discardStagedSetups(origin: origin)
         catalogController.clear()
         nodesController.forget(origin: origin)
@@ -358,17 +329,10 @@ final class AppModel: ObservableObject {
         if self.notice == notice { self.notice = nil }
     }
 
-    // --- connections & diagnostics -------------------------------------------
-
     func troubleFor(_ origin: String) -> LinkTrouble? {
         nodesController.troubleFor(origin)
     }
 
-    /// The report a person copies out of a connection that will not answer.
-    ///
-    /// It is built here rather than on the screen because most of it is not on the
-    /// screen: what the last few probes failed with, when this connection last
-    /// answered, and which road each machine was reachable by.
     func troubleReport(identity: Identity) -> String {
         guard let trouble = nodesController.troubleFor(identity.origin) else { return "" }
         let say: (String, String?) -> String = { key, arg in

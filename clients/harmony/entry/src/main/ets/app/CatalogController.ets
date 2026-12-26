@@ -1,5 +1,3 @@
-// Application catalog management, application toggling and Web session preparation.
-
 import { AppInfo, AppState, GatewayPath, Identity, ServerPin, sameIdentity } from '../core/model/Models';
 import { CatalogPhase, CatalogState, NodeRow, WebSession } from './State';
 import { CatalogOutcome, CatalogOutcomeKind } from '../core/api/CatalogOutcome';
@@ -28,7 +26,7 @@ export class CatalogController {
   private readonly selector: PathSelector;
   private catalogTimer: number = -1;
   private readonly statusTimers: Map<string, number> = new Map<string, number>();
-  private readonly busyApps: Set<string> = new Set<string>();
+  @Trace private busyApps: Set<string> = new Set<string>();
   private activeNodeId: string = '';
   private visit: number = 0;
   private request: number = 0;
@@ -100,20 +98,12 @@ export class CatalogController {
     return null;
   }
 
-  /**
-   * One node's applications, asked for down every road that answers.
-   *
-   * The chosen road goes first, and a road that stopped answering is a reason to
-   * try the one behind it — a phone that still holds a tunnel must not be told its
-   * machine is gone because the Wi-Fi it was on is gone. A refusal is different:
-   * it is the gateway's answer, and another road would answer the same.
-   */
   async loadCatalog(nodeId: string): Promise<void> {
     const visit: number = this.enter(nodeId);
     const request: number = ++this.request;
     const roads: GatewayPath[] = this.roads(nodeId);
     if (roads.length === 0) {
-      this.catalog = new CatalogState(CatalogPhase.Offline, nodeId, [], null, '');
+      this.catalog = new CatalogState(CatalogPhase.Offline, nodeId, [], null);
       return;
     }
     let failure: Object | null = null;
@@ -130,7 +120,7 @@ export class CatalogController {
           this.nodesController.markPath(nodeId, path.origin, true);
           const apps: AppInfo[] = outcome.apps.map((app: AppInfo) => this.busyApps.has(app.id)
             ? this.catalog.apps.find((old: AppInfo) => old.id === app.id) ?? app : app);
-          this.catalog = new CatalogState(CatalogPhase.Ready, nodeId, apps, null, '');
+          this.catalog = new CatalogState(CatalogPhase.Ready, nodeId, apps, null);
         } else {
           this.nodesController.markPath(nodeId, path.origin, false);
           continue;
@@ -143,8 +133,6 @@ export class CatalogController {
           && CatalogOutcome.forRefusal(error).kind !== CatalogOutcomeKind.Offline) {
           break;
         }
-        // This road is not answering: the next one gets the turn, and the choice
-        // stops pointing here.
         this.nodesController.markPath(nodeId, path.origin, false);
       }
     }
@@ -153,7 +141,6 @@ export class CatalogController {
     }
   }
 
-  /** The roads to this node, the chosen one first: what answers, best first. */
   private roads(nodeId: string): GatewayPath[] {
     const row: NodeRow | null = this.nodesController.nodeRow(nodeId);
     if (row === null) {
@@ -168,35 +155,42 @@ export class CatalogController {
   private catalogFailure(nodeId: string, error: Object): CatalogState {
     if (error instanceof ClientError) {
       if (error.code === null) {
-        // No answer at all, or an answer this client could not read, is a node
-        // that is not reachable — not a gateway that is in trouble. The other
-        // clients read it the same way.
-        return new CatalogState(CatalogPhase.Offline, nodeId, [], null, '');
+        return new CatalogState(CatalogPhase.Offline, nodeId, [], null);
       }
       const outcome: CatalogOutcome = CatalogOutcome.forRefusal(error);
       if (outcome.kind === CatalogOutcomeKind.Unauthorized) {
-        return new CatalogState(CatalogPhase.Unauthorized, nodeId, [], error.code, '');
+        return new CatalogState(CatalogPhase.Unauthorized, nodeId, [], error.code);
       }
       if (outcome.kind === CatalogOutcomeKind.Offline) {
-        return new CatalogState(CatalogPhase.Offline, nodeId, [], error.code, '');
+        return new CatalogState(CatalogPhase.Offline, nodeId, [], error.code);
       }
-      return new CatalogState(CatalogPhase.Failed, nodeId, [], error.code, '');
+      return new CatalogState(CatalogPhase.Failed, nodeId, [], error.code);
     }
     if (error instanceof CredentialError) {
-      return new CatalogState(CatalogPhase.Unauthorized, nodeId, [], ErrorCode.Unauthorized, '');
+      return new CatalogState(CatalogPhase.Unauthorized, nodeId, [], ErrorCode.Unauthorized);
     }
-    return new CatalogState(CatalogPhase.Offline, nodeId, [], null, '');
+    return new CatalogState(CatalogPhase.Offline, nodeId, [], null);
   }
 
-  async toggleApp(nodeId: string, app: AppInfo): Promise<void> {
+  isControlling(appId: string): boolean {
+    return this.busyApps.has(appId);
+  }
+
+  private controlIsCurrent(nodeId: string, visit: number, appId: string, identity: Identity): boolean {
+    if (!this.current(nodeId, visit)) { return false; }
+    if (this.identityCurrent(identity)) { return true; }
+    this.busyApps.delete(appId);
+    return false;
+  }
+
+  async controlApp(nodeId: string, app: AppInfo, starting: boolean): Promise<void> {
     const visit: number = this.enter(nodeId);
-    if (this.busyApps.has(app.id) || app.code === AppState.Starting || app.code === AppState.Stopping) { return; }
+    if (this.busyApps.has(app.id)) { return; }
     this.busyApps.add(app.id);
-    const starting: boolean = app.code === AppState.Stopped;
     const targetCode: AppState = starting ? AppState.Starting : AppState.Stopping;
     const transient: AppInfo = new AppInfo(app.id, app.name, app.description, app.icon, app.accent,
       app.launchFragment, starting, !starting, targetCode);
-    this.catalog = this.catalog.withApp(transient).withBusy(app.id);
+    this.catalog = this.catalog.withApp(transient);
     let commandSent: boolean = false;
     let selectedIdentity: Identity | null = null;
     try {
@@ -206,9 +200,9 @@ export class CatalogController {
         if (candidateIdentity === null) { continue; }
         try {
           await this.client.connect(candidate.origin,candidateIdentity.serverPin);
-          if (!this.current(nodeId,visit) || !this.identityCurrent(candidateIdentity)) { return; }
+          if (!this.controlIsCurrent(nodeId, visit, app.id, candidateIdentity)) { return; }
           const status: ControlAnswer = await this.client.status(candidate.origin, nodeId, app.id);
-          if (!this.current(nodeId, visit) || !this.identityCurrent(candidateIdentity)) { return; }
+          if (!this.controlIsCurrent(nodeId, visit, app.id, candidateIdentity)) { return; }
           if (status.code === ControlCode.AppNotFound) { throw new ClientError(ErrorCode.AppNotFound,200,'application removed'); }
           if (status.code === ControlCode.ComputerOffline) {
             this.nodesController.markPath(nodeId, candidate.origin, false); continue;
@@ -217,7 +211,7 @@ export class CatalogController {
           selectedIdentity = candidateIdentity;
           break;
         } catch (error) {
-          if (!this.current(nodeId, visit) || !this.identityCurrent(candidateIdentity)) { return; }
+          if (!this.controlIsCurrent(nodeId, visit, app.id, candidateIdentity)) { return; }
           if (error instanceof ClientError && error.code !== null && error.code !== ErrorCode.ComputerOffline) { throw error; }
           this.nodesController.markPath(nodeId, candidate.origin, false);
         }
@@ -229,7 +223,7 @@ export class CatalogController {
       const answer: ControlAnswer = starting
         ? await this.client.start(path.origin, nodeId, app.id)
         : await this.client.stop(path.origin, nodeId, app.id);
-      if (!this.current(nodeId, visit) || !this.identityCurrent(identity)) { return; }
+      if (!this.controlIsCurrent(nodeId, visit, app.id, identity)) { return; }
       if (answer.code === ControlCode.AppNotFound) {
         this.onToast?.(MessageKeys.ERROR_APP_GONE);
         this.busyApps.delete(app.id);
@@ -239,10 +233,15 @@ export class CatalogController {
       if (answer.code === ControlCode.ComputerOffline) {
         this.onToast?.(MessageKeys.forError(ErrorCode.ComputerOffline));
         this.busyApps.delete(app.id);
-        this.catalog = new CatalogState(CatalogPhase.Offline, nodeId, [], ErrorCode.ComputerOffline, '');
+        this.catalog = new CatalogState(CatalogPhase.Offline, nodeId, [], ErrorCode.ComputerOffline);
         return;
       }
-      if (!answer.ok && (answer.code === ControlCode.StateUpdateFailed || answer.errorCode === 'stop_command_failed')) {
+      if (answer.code === ControlCode.StateUpdateFailed) {
+        this.onToast?.(starting ? MessageKeys.ERROR_CONTROL_FAILED : MessageKeys.ERROR_STOP_FAILED);
+        await this.finishControl(nodeId, app.id, visit);
+        return;
+      }
+      if (answer.errorCode === 'stop_command_failed') {
         this.onToast?.(MessageKeys.ERROR_STOP_FAILED);
       }
       this.pollUntilSettled(nodeId, app, visit);
@@ -254,14 +253,13 @@ export class CatalogController {
         this.onToast?.(MessageKeys.forFailure(error));
         await this.loadCatalog(nodeId); return;
       }
-      // A command may have reached the node: reconcile with reads, never resend it.
-      this.catalog = this.catalog.withBusy('');
-      this.onToast?.(MessageKeys.ERROR_CONTROL_FAILED);
-      this.pollUntilSettled(nodeId, app, visit);
+      this.pollUntilSettled(nodeId, app, visit, starting ? AppState.Ready : AppState.Stopped);
     }
   }
 
-  private pollUntilSettled(nodeId: string, app: AppInfo, visit: number): void {
+  private pollUntilSettled(
+    nodeId: string, app: AppInfo, visit: number, lostReplyGoal: AppState | null = null
+  ): void {
     const deadline: number = Date.now() + Cadence.controlPollTimeoutMs;
     let intervalMs: number = Cadence.controlPollMs;
 
@@ -279,7 +277,7 @@ export class CatalogController {
         try {
           const answer: ControlAnswer = await this.client.status(path.origin, nodeId, app.id,
             Math.min(Cadence.requestTimeoutMs, Math.max(1, deadline - Date.now())));
-          if (!this.current(nodeId, visit) || !this.identityCurrent(identity)) { return; }
+          if (!this.controlIsCurrent(nodeId, visit, app.id, identity)) { return; }
           if (answer.code === ControlCode.ComputerOffline) { this.nodesController.markPath(nodeId, path.origin, false); continue; }
           if (answer.code === ControlCode.AppNotFound) {
             this.onToast?.(MessageKeys.ERROR_APP_GONE);
@@ -295,11 +293,12 @@ export class CatalogController {
               app.launchFragment, answer.enabled, answer.running, code));
           }
           if (code === AppState.Ready || code === AppState.Stopped) {
+            if (lostReplyGoal !== null && code !== lostReplyGoal) { this.onToast?.(MessageKeys.ERROR_CONTROL_FAILED); }
             await this.finishControl(nodeId, app.id, visit); return;
           }
           break;
         } catch (error) {
-          if (!this.current(nodeId, visit) || !this.identityCurrent(identity)) { return; }
+          if (!this.controlIsCurrent(nodeId, visit, app.id, identity)) { return; }
           if (error instanceof ClientError && error.code === ErrorCode.Unauthorized) {
             this.busyApps.delete(app.id);
             this.catalog = this.catalogFailure(nodeId, error); return;
@@ -318,7 +317,6 @@ export class CatalogController {
     if (!this.current(nodeId, visit)) { return; }
     this.busyApps.delete(appId);
     this.statusTimers.delete(appId);
-    this.catalog = this.catalog.withBusy('');
     await this.loadCatalog(nodeId);
   }
 

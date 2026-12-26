@@ -1,20 +1,3 @@
-// Talking to a gateway: RCP, one session per origin.
-//
-// RCP is used rather than `http` for two reasons the old clients paid for: a request
-// can actually be cancelled (session.cancel) and it carries a client certificate with
-// a pinning rule of its own. The session is per origin — which is also where the
-// certificate belongs — so two gateways cannot share a connection pool or a key.
-//
-// The archive is opened into memory (HuksVault), handed to RCP as `content` (an ArrayBuffer, never a
-// file path), and this client's copy of it is wiped immediately after the session
-// holds it. The session is dropped when it is no longer being used — a forgotten
-// gateway, a 401, a network change, the app going to the background — so the material
-// does not sit in memory for longer than it is needed.
-//
-// What makes a session safe to open — the pin a LAN gateway's invitation carried, the
-// platform's own verification for a gateway with a domain — lives beside this file in
-// core/api/SessionSecurity, next to the pinning decision it builds on.
-
 import { rcp } from '@kit.RemoteCommunicationKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { util } from '@kit.ArkTS';
@@ -62,7 +45,6 @@ export class ApiReply {
   }
 }
 
-/** The material one origin's session is built from. */
 export class SessionIdentity {
   readonly certificate: ArrayBuffer;
   readonly password: string;
@@ -78,15 +60,10 @@ export class SessionIdentity {
 export class Transport {
   private readonly pool: RcpPool = new RcpPool();
 
-  /** Whether this origin already has a session. */
   has(origin: string): boolean {
     return this.pool.has(origin);
   }
 
-  /**
-   * Opens a session for one origin. The identity material is copied into the session,
-   * and the caller wipes what it handed over.
-   */
   open(origin: string, identity: SessionIdentity): void {
     try {
       const host: string = hostOf(origin);
@@ -99,7 +76,6 @@ export class Transport {
     }
   }
 
-  /** Drops a session, and with it the key material RCP was handed. */
   close(origin: string): void {
     this.pool.close(origin);
   }
@@ -121,8 +97,6 @@ export class Transport {
     const rcpRequest: rcp.Request = new rcp.Request(url, request.method, headers,
       request.body === null ? undefined : request.body);
     const configuration: rcp.Configuration = {
-      // No redirect is followed here either; the session's own security configuration
-      // still applies to this request.
       transfer: { autoRedirect: false, timeout: { connectMs: request.timeoutMs, transferMs: request.timeoutMs } }
     };
     rcpRequest.configuration = configuration;
@@ -134,7 +108,6 @@ export class Transport {
     }
   }
 
-  /** One request on a session of its own, for the request that arrives without a credential. */
   async sendAnonymous(origin: string, pin: ServerPin | null, request: ApiRequest,
     extraHeaders: Record<string, string> = {}): Promise<ApiReply> {
     const host: string = hostOf(origin);
@@ -166,15 +139,10 @@ export class Transport {
       try {
         probe.close();
       } catch (error) {
-        // Nothing to release.
       }
     }
   }
 
-  /**
-   * One document from somewhere that is not a gateway — the release manifest, which is
-   * read by devices that have never paired and therefore carries no credential.
-   */
   async fetchDocument(url: string, timeoutMs: number): Promise<string> {
     const noPin: ServerPin | null = null;
     const sessionConfiguration: rcp.SessionConfiguration =
@@ -202,7 +170,6 @@ export class Transport {
       try {
         session.close();
       } catch (error) {
-        // Nothing to release.
       }
     }
   }
@@ -232,7 +199,6 @@ export class Transport {
     return configuration;
   }
 
-  /** One origin's own security: the device certificate, and the pin when there is one. */
   private security(identity: SessionIdentity, host?: string): rcp.SecurityConfiguration {
     const certificate: rcp.ClientCertificate = {
       content: identity.certificate,
@@ -240,8 +206,6 @@ export class Transport {
       keyPassword: identity.password
     };
     if (identity.serverPin === null) {
-      // A gateway with a domain: the platform's own verification, and no pin — its
-      // certificate is renewed by whoever signs it.
       const verified: rcp.SecurityConfiguration = { remoteValidation: 'system', certificate: certificate };
       return verified;
     }
@@ -250,11 +214,6 @@ export class Transport {
     return pinned;
   }
 
-  /**
-   * How the transport treats an answer: refusals arrive as bodies this client reads
-   * itself, and no redirect is ever followed (pitfalls §4). The security configuration
-   * is per session, so the certificate and the pin travel with it.
-   */
   private requestConfiguration(timeoutMs: number, security: rcp.SecurityConfiguration): rcp.Configuration {
     const validate: rcp.ResponseValidationCallback = (): boolean => true;
     const processing: rcp.ProcessingConfiguration = { validateResponse: validate };
@@ -300,7 +259,6 @@ export class Transport {
     return parsed;
   }
 
-  /** A transport failure is typed like everything else: no caller reads a message. */
   private translate(error: Object): ClientError {
     if (error instanceof ClientError) { return error; }
     const business: BusinessError = error as BusinessError;

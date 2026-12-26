@@ -1,25 +1,3 @@
-// Extracting SubjectPublicKeyInfo from a certificate, by hand.
-//
-// The pin a LAN gateway hands out in its invitation is the SHA-256 of that
-// certificate's SubjectPublicKeyInfo, and that is the pin that survives a renewal
-// which keeps the key. Verifying it from inside the
-// app needs the SPKI bytes of a peer certificate, and the platform offers no API
-// that returns them: `X509Cert.getPublicKey()` hands back a key object whose DER
-// encoding is a raw ECC point rather than the SPKI structure, so it is not the same
-// bytes the pin was computed over.
-//
-// So the structure is read here instead. DER is a TLV encoding with a handful of
-// rules, and only two paths are needed:
-//
-//   Certificate    ::= SEQUENCE { tbsCertificate, signatureAlgorithm, signatureValue }
-//   TBSCertificate ::= SEQUENCE {
-//                        [0] version, serialNumber, signature, issuer, validity,
-//                        subject, subjectPublicKeyInfo, ... }
-//
-// Everything is bounds-checked and anything unexpected is a refusal: this decides
-// whether a TLS connection to a self-signed gateway is allowed to continue, and a
-// parser that guesses is worse than one that says no.
-
 export class DerError extends Error {
   constructor(message: string) {
     super(message);
@@ -82,10 +60,6 @@ function children(data: Uint8Array, parent: Element): Element[] {
   return found;
 }
 
-/**
- * The SubjectPublicKeyInfo of a DER certificate, encoded as the DER element itself
- * — which is what the gateway hashed to produce `public_key_pin`.
- */
 export function subjectPublicKeyInfo(certificate: Uint8Array): Uint8Array {
   const outer: Element = readElement(certificate, 0);
   if (outer.tag !== 0x30 || outer.end !== certificate.length) {
@@ -98,7 +72,7 @@ export function subjectPublicKeyInfo(certificate: Uint8Array): Uint8Array {
   const tbs: Element[] = children(certificate, parts[0]);
   let index: number = 0;
   if (tbs.length > 0 && tbs[0].tag === 0xa0) {
-    // An explicit version tag is optional: version 1 omits it.
+    // Version 1 certificates omit the explicit version tag.
     index = 1;
   }
   // serialNumber, signature, issuer, validity and subject come before the key.
@@ -172,9 +146,6 @@ export class CertValidity {
   }
 }
 
-/**
- * Parses notBefore and notAfter (epoch ms) from a DER certificate.
- */
 export function certificateValidity(certificate: Uint8Array): CertValidity {
   const outer: Element = readElement(certificate, 0);
   if (outer.tag !== 0x30 || outer.end !== certificate.length) {
@@ -205,9 +176,6 @@ export function certificateValidity(certificate: Uint8Array): CertValidity {
   return new CertValidity(notBefore, notAfter);
 }
 
-/**
- * Checks if the certificate is currently within its valid date range.
- */
 export function isCertificateValid(certificate: Uint8Array, nowMs: number = Date.now()): boolean {
   try {
     const v: CertValidity = certificateValidity(certificate);
@@ -231,7 +199,6 @@ function dnsNameMatches(pattern: string, host: string): boolean {
   return !prefix.includes('.');
 }
 
-/** The 16 bytes of an iPAddress SAN, as the eight groups an IPv6 text is compared as. */
 function ipv6FromBytes(bytes: Uint8Array, start: number): string {
   const groups: string[] = [];
   for (let i = 0; i < 8; i++) {
@@ -242,7 +209,6 @@ function ipv6FromBytes(bytes: Uint8Array, start: number): string {
   return groups.join(':');
 }
 
-/** An IPv6 address as its full eight groups, or null when it is not one. */
 function ipv6Expanded(text: string): string | null {
   const t: string = text.toLowerCase();
   if (t.includes('.')) {
@@ -270,17 +236,12 @@ function ipv6Expanded(text: string): string | null {
   return parts.map(p => p.padStart(4, '0')).join(':');
 }
 
-/**
- * Whether a certificate covers a given host via SubjectAlternativeName (DNS / IP)
- * or Subject CommonName fallback.
- */
 export function certificateCoversHost(certificate: Uint8Array, host: string): boolean {
   if (!host || host.trim() === '') {
     return true;
   }
   const wanted: string = host.trim().toLowerCase();
-  // The host a transport reports for an IPv6 origin keeps its brackets; a SAN
-  // never does. The plain form is what an address is matched as.
+  // IPv6 challenge hosts can arrive with brackets, unlike the certificate address.
   const wantedPlain: string = wanted.startsWith('[') && wanted.endsWith(']')
     ? wanted.substring(1, wanted.length - 1) : wanted;
   try {
@@ -346,7 +307,6 @@ export function certificateCoversHost(certificate: Uint8Array, host: string): bo
         (expandedWanted !== null && n.includes(':') && ipv6Expanded(n) === expandedWanted));
     }
 
-    // Fallback: CommonName in Subject (tbs[index + 4])
     if (tbs.length > index + 4 && tbs[index + 4].tag === 0x30) {
       const subject = tbs[index + 4];
       const rdnSeq = children(certificate, subject);

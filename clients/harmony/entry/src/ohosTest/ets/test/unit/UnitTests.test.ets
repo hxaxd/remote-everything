@@ -1,7 +1,3 @@
-// Unit tests for HarmonyOS core logic: SetupUri, Merge, PathSelector, Spki,
-// ClientAuthPolicy, the RFC 3339 instant rule, and the update verdicts. Nothing
-// here needs a gateway or a device beyond the test runner itself.
-
 import { describe, expect, it } from '@ohos/hypium';
 import { parseSetupUri } from '../../../../main/ets/core/setup/SetupUri';
 import { isPrivateHost, isPrivateOrigin, mergeNodes, OriginProbe } from '../../../../main/ets/core/api/Merge';
@@ -18,7 +14,6 @@ const INVITATION: string = 'abcdefghijklmnopqrstuvwxyz0123456789-_ABCDE';
 
 export default function unitTests() {
   describe('UnitTests', () => {
-
     it('SetupUri_parses_valid_invitation', 0, () => {
       const uri: string = `remote-everything://setup?node=${NODE_ID}&node_name=MyNode&origin=https%3A%2F%2Fgw.example.com%3A8443&invitation=${INVITATION}`;
       const setup = parseSetupUri(uri);
@@ -47,8 +42,6 @@ export default function unitTests() {
       expect(isPrivateHost('172.31.255.255')).assertTrue();
       expect(isPrivateHost('localhost')).assertTrue();
 
-      // An mDNS name is a name, not an address range: like the other two clients,
-      // this one does not treat `.local` as a private network.
       expect(isPrivateHost('my-box.local')).assertFalse();
 
       expect(isPrivateHost('8.8.8.8')).assertFalse();
@@ -112,15 +105,13 @@ export default function unitTests() {
     });
 
     it('Strict_isRfc3339_takes_full_date_times_and_refuses_the_rest', 0, () => {
-      // Full date-time with a zone, fractional seconds included.
       expect(isRfc3339('2026-09-17T10:00:00Z')).assertTrue();
       expect(isRfc3339('2026-09-17T10:00:00.500Z')).assertTrue();
       expect(isRfc3339('2026-09-17T10:00:00+02:00')).assertTrue();
-      // A bare date, a missing zone, a loose word: none is an instant.
       expect(isRfc3339('soon')).assertFalse();
       expect(isRfc3339('2026-09-17')).assertFalse();
       expect(isRfc3339('2026-09-17T10:00:00')).assertFalse();
-      // JavaScript's Date.parse would roll these over; the strict rule refuses them.
+      // Date.parse rolls invalid days into the next month.
       expect(isRfc3339('2026-02-30T10:00:00Z')).assertFalse();
       expect(isRfc3339('2026-13-01T10:00:00Z')).assertFalse();
     });

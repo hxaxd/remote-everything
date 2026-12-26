@@ -3,6 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "RemoteEverything",
+    defaultLocalization: "en",
     platforms: [
         .iOS(.v17),
     ],
@@ -15,11 +16,10 @@ let package = Package(
             name: "RemoteEverything",
             path: "RemoteEverything",
             exclude: ["Resources/Info.plist", "App/RemoteEverythingApp.swift"],
-            // Whole directories, so a new Core/ or App/ subdirectory is compiled
-            // instead of silently missing from the SwiftPM build.
             sources: ["App", "Core"],
             resources: [
                 .process("Resources/Localizable.xcstrings"),
+                .process("Resources/FirstPaint.js"),
             ]
         ),
         .testTarget(

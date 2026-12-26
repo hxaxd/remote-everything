@@ -26,7 +26,6 @@ import com.remoteeverything.core.store.Language
 import com.remoteeverything.core.store.Appearance
 
 class MainActivity : ComponentActivity() {
-
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(LocaleHelper.wrap(newBase))
     }
@@ -43,7 +42,6 @@ class MainActivity : ComponentActivity() {
         val uri = intent?.dataString
         if (uri != null && uri.startsWith("remote-everything://setup")) {
             vmRef?.stageInvitation(uri)
-            // Consume the invitation once so lifecycle recreation cannot stage it again.
             intent?.data = null
         }
     }
@@ -59,10 +57,6 @@ class MainActivity : ComponentActivity() {
             }
             LifecycleStartEffect(Unit) {
                 vm.startForegroundRefresh()
-                // A device still waiting for its operator is asked about again the
-                // moment the app is back, the way the other clients answer a
-                // relaunch — a 10-minute window that ran out overnight is not a
-                // pairing that stopped being waiting.
                 if (vm.state.value.pairing is PairingUiState.Pending) {
                     vm.resumePendingPairing()
                 }

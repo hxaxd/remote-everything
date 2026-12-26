@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Whether the current window has room for the node list and detail column.
 private struct WideLayoutKey: EnvironmentKey {
     static let defaultValue = false
 }
@@ -12,10 +11,7 @@ extension EnvironmentValues {
     }
 }
 
-/// The whole navigation of the app: S0/S1 as the root, S3 beside it or pushed,
-/// S4 on top of that, and S2 and S5 as sheets.
 struct AppRootView: View {
-
     @EnvironmentObject private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var colorScheme
@@ -23,8 +19,6 @@ struct AppRootView: View {
 
     var body: some View {
         GeometryReader { proxy in
-            // An iPad in portrait (>= 700pt), landscape (>= 1080pt), or Split View 2/3 has
-            // room for two columns; Split View 1/3 (~320pt) or iPhones drop back to single pane.
             let isWide = verticalSizeClass != .compact && proxy.size.width >= 700
             let theme = Theme(colorScheme)
             ZStack(alignment: .top) {
@@ -77,11 +71,8 @@ struct AppRootView: View {
         }
     }
 
-    /// Keep navigation state seamless when resizing or rotating between single-column and split-column.
     private func handleLayoutTransition(toWide: Bool) {
         if toWide {
-            // Narrow -> Wide:
-            // Move the node selection into the detail column without losing it.
             if let first = model.path.first {
                 switch first {
                 case .node(let nodeID):
@@ -90,9 +81,6 @@ struct AppRootView: View {
                 }
             }
         } else {
-            // Wide -> Narrow:
-            // If a node was selected in wide layout, ensure it is at the root of model.path
-            // so the user does not get kicked back to the home screen.
             if let selected = model.selectedNodeID {
                 let hasNodeInPath = model.path.contains { route in
                     if case .node(let id) = route, id == selected { return true }

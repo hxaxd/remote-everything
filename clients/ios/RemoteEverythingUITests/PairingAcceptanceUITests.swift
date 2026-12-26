@@ -1,10 +1,6 @@
 import XCTest
 
-/// Pairing and pending-approval behaviour against the live acceptance gateways.
-/// Every invitation is one-shot and minted by the caller; keys arrive as
-/// `RE_E2E_P_<NAME>` environment variables. Tests skip without them.
 final class PairingAcceptanceUITests: XCTestCase {
-
     private var app: XCUIApplication!
     private var springboard: XCUIApplication!
     private let nodeName = "macbook-swipe"
@@ -21,8 +17,6 @@ final class PairingAcceptanceUITests: XCTestCase {
             return false
         }
     }
-
-    // MARK: - P02/P03: what the form refuses
 
     func testInvalidInvitationsDoNotCreateAnything() throws {
         let bad = ["not_a_uri", "missing_node", "non_https"]
@@ -54,8 +48,6 @@ final class PairingAcceptanceUITests: XCTestCase {
         XCTAssertTrue(app.buttons["pair.join"].exists, "the expired invitation left the form")
         closeSheet()
 
-        // Redeem once: it becomes pending, which consumes it. Cancel, then
-        // submit the same invitation again; the gateway must refuse it.
         openPair()
         paste(try invitation("consumed"))
         app.buttons["pair.join"].tap()
@@ -93,8 +85,6 @@ final class PairingAcceptanceUITests: XCTestCase {
         XCTAssertEqual(try connectionCount(), 2)
     }
 
-    // MARK: - P04/P09: leave and cancel
-
     func testBackLeavesPendingAndCancelEndsIt() throws {
         openPair()
         try submitPending(try invitation("pending_back"))
@@ -109,8 +99,6 @@ final class PairingAcceptanceUITests: XCTestCase {
         capture("p09-after-cancel")
         XCTAssertEqual(try connectionCount(), 2, "cancelling a new attempt changed the saved connections")
     }
-
-    // MARK: - P20: cold start
 
     func testPendingSurvivesColdStartAndCancelDoesNot() throws {
         openPair()
@@ -131,8 +119,6 @@ final class PairingAcceptanceUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["待批准"].waitForExistence(timeout: 5), "a cancelled pending attempt came back after relaunch")
         XCTAssertEqual(try connectionCount(), 2)
     }
-
-    // MARK: - P05/P07: a new attempt never damages what is there
 
     func testCancellingNewAttemptsKeepsBothConnections() throws {
         for (key, expected) in [("cancel_nodeb", "node-b"), ("cancel_same", "macbook-approval")] {
@@ -165,7 +151,6 @@ final class PairingAcceptanceUITests: XCTestCase {
         app.buttons["取消"].firstMatch.tap()
     }
 
-
     func testWrongPinIsRejected() throws {
         let uri = try invitation("bad_pin")
         openPair()
@@ -181,7 +166,6 @@ final class PairingAcceptanceUITests: XCTestCase {
         closeSheet()
         XCTAssertEqual(try connectionCount(), 2, "a wrong pin changed the saved connections")
     }
-
 
     func testForgetConfirmationCancelKeepsTheConnection() throws {
         guard ProcessInfo.processInfo.environment["RE_E2E_P_FORGET"] != nil else {
@@ -203,8 +187,6 @@ final class PairingAcceptanceUITests: XCTestCase {
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == '忘记此连接'")).count, before, "cancelling the confirmation removed a connection")
         app.buttons["完成"].tap()
     }
-
-    // MARK: - Helpers
 
     private func invitation(_ key: String) throws -> String {
         let name = "RE_E2E_P_" + key.uppercased()
@@ -283,7 +265,6 @@ final class PairingAcceptanceUITests: XCTestCase {
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Fixture A'")).firstMatch
         if row.exists { row.tap() } else { entry.tap() }
         XCTAssertTrue(app.staticTexts["FIXTURE-A-READY"].waitForExistence(timeout: 30), "the existing connection stopped working")
-        // Leave the page so the next half starts from the node list.
         let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.5))
         let across = app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5))
         edge.press(forDuration: 0.05, thenDragTo: across)

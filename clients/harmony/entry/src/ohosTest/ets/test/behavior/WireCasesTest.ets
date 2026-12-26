@@ -1,9 +1,3 @@
-// The wire-strictness cases all three clients run, from
-// clients/behavior/fixtures/wire-cases.json: every case goes through the same
-// strict decoders the production client uses, so a rule iOS enforces and this
-// client does not shows up here as a failure, and vice versa. The fixture is the
-// arbiter; this test is only its runner.
-
 import { describe, expect, it } from '@ohos/hypium';
 import { abilityDelegatorRegistry } from '@kit.TestKit';
 import { util } from '@kit.ArkTS';
@@ -14,15 +8,12 @@ import { validateActivation } from '../../../../main/ets/core/api/Wire';
 import { decodeRelease } from '../../../../main/ets/core/update/UpdateChecker';
 import { parseSetupUri } from '../../../../main/ets/core/setup/SetupUri';
 
-/** The test module's own name: the HAP these fixtures ship inside. */
 const TEST_MODULE: string = 'entry_test';
 
 function fixture(name: string): string {
   const delegator: abilityDelegatorRegistry.AbilityDelegator = abilityDelegatorRegistry.getAbilityDelegator();
   try {
-    // The fixtures ship in the test module's own HAP, so they are read through that
-    // module's context: the application context answers with the module under test,
-    // whose resources hold no `behavior/` directory at all.
+    // These fixtures are packaged in the test HAP.
     const context: Context = delegator.getAppContext().createModuleContext(TEST_MODULE);
     const bytes: Uint8Array = context.resourceManager.getRawFileContentSync(`behavior/${name}`);
     return new util.TextDecoder().decodeToString(bytes);
@@ -66,14 +57,12 @@ function decodeByKind(kind: string, payload: string): void {
   }
 }
 
-/** An activation is the connected catalog, or a refusal — never the offline catalog. */
 function decodeActivation(payload: string): void {
   try {
     const catalog: CatalogAnswer = decodeCatalog(payload);
     validateActivation(catalog.computerConnected, catalog.code);
     return;
   } catch (error) {
-    // Not a connected catalog; it must be a refusal.
   }
   decodeError(payload);
 }

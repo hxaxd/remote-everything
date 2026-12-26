@@ -26,7 +26,6 @@ export class StagedSetup {
   get expired(): boolean { return this.pendingExpiresAtMs <= Date.now(); }
 }
 
-/** One durable record per gateway, committed together in one atomic document. */
 export class StagedSetupStore {
   private readonly vault: IdentityVault;
   constructor(vault: IdentityVault) { this.vault = vault; }

@@ -7,13 +7,8 @@ import android.view.ContextThemeWrapper
 import com.remoteeverything.core.store.Language
 import java.util.Locale
 
-/**
- * In-app language override. The DataStore is async and unreadable during
- * attachBaseContext, so the override is mirrored to a plain SharedPreferences
- * file that is synchronously readable when the activity context is created.
- */
+// attachBaseContext needs the language synchronously, before DataStore can be read.
 object LocaleHelper {
-
     private const val PREFS = "locale_override"
     private const val KEY = "language"
 
@@ -38,8 +33,6 @@ object LocaleHelper {
             Language.ZH -> LocaleList(Locale.forLanguageTag("zh"))
             Language.EN -> LocaleList(Locale.forLanguageTag("en"))
         }
-        // Override only locale fields so size, orientation and system appearance
-        // continue to follow configuration changes without recreating the Activity.
         val config = android.content.res.Configuration()
         config.setLocales(locales)
         config.setLayoutDirection(locales[0])

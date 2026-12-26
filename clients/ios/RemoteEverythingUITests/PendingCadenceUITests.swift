@@ -71,8 +71,6 @@ final class PendingCadenceUITests: XCTestCase {
         app.buttons["取消"].firstMatch.tap()
     }
 
-    // MARK: - Helpers
-
     private func invitation(_ key: String) throws -> String {
         let name = "RE_E2E_Q_" + key.uppercased()
         guard let value = ProcessInfo.processInfo.environment[name], !value.isEmpty else {

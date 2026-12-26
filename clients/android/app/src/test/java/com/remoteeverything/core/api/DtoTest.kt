@@ -6,12 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
-/**
- * Strict decoding is the trust boundary (contracts README): unknown keys,
- * missing keys and unknown enum values are all rejected.
- */
 class DtoTest {
-
     private val json = Json { ignoreUnknownKeys = false }
 
     @Test

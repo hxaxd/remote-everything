@@ -47,9 +47,6 @@ func TestNodeBundleCarriesIdentityOnly(t *testing.T) {
 	}
 }
 
-// A control token is replaced when the machine that held it is taken out of reach
-// again, and the replacement is delivered over the bundle that machine already has:
-// nothing else can tell it the token it authenticates with changed.
 func TestReplaceNodeBundleOverwritesTheIdentityItCarries(t *testing.T) {
 	installationID := strings.Repeat("a", 64)
 	root := writeTestNodeBundle(t, installationID, strings.Repeat("b", 64))

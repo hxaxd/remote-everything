@@ -1,9 +1,5 @@
 import { rcp } from '@kit.RemoteCommunicationKit';
 
-/**
- * Manages the lifecycle of RCP sessions per gateway origin: one session each, and
- * the old one is closed the moment a new one takes its place.
- */
 export class RcpPool {
   private readonly sessions: Map<string, rcp.Session> = new Map<string, rcp.Session>();
 
@@ -28,7 +24,6 @@ export class RcpPool {
     try {
       session.close();
     } catch (error) {
-      // Ignore release errors
     }
     this.sessions.delete(origin);
   }

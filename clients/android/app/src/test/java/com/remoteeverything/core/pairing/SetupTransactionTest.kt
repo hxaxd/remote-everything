@@ -8,13 +8,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-/**
- * The staging file is the whole memory of an interrupted pairing, so what it
- * must do is exactly: survive a restart, refuse to promise what has expired, and
- * never hand back something unreadable.
- */
 class SetupTransactionTest {
-
     @get:Rule
     val folder = TemporaryFolder()
 

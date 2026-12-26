@@ -1,8 +1,6 @@
 import SwiftUI
 
-/// S3: what one node runs, and the buttons that start and stop it.
 struct NodeScreen: View {
-
     let nodeID: String
 
     @EnvironmentObject private var model: AppModel
@@ -19,8 +17,6 @@ struct NodeScreen: View {
         .navigationTitle(node?.name ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            // Under its own name, whose screen this is, and which way the phone is
-            // getting there.
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 1) {
                     Text(node?.name ?? "")
@@ -54,8 +50,6 @@ struct NodeScreen: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .some(.ready(let apps)):
                 if apps.isEmpty {
-                    // An empty catalog is an empty catalog, not a failure: the
-                    // other clients offer no retry here.
                     MessagePage(
                         title: l10n(MessageKeys.APPS_EMPTY_TITLE),
                         message: l10n(MessageKeys.APPS_EMPTY_BODY),
@@ -67,6 +61,7 @@ struct NodeScreen: View {
                         ForEach(apps) { app in
                             ApplicationRow(
                                 app: app,
+                                controlling: model.catalogController.isControlling(nodeID: nodeID, appID: app.id),
                                 onOpen: { open(app) },
                                 onStart: { model.startApplication(nodeID: nodeID, appID: app.id) },
                                 onStop: { model.stopApplication(nodeID: nodeID, appID: app.id) }
@@ -136,7 +131,6 @@ struct NodeScreen: View {
         return labels.isEmpty ? nil : labels
     }
 
-    /// Running and starting applications open S4; starting waits there for readiness.
     private func open(_ app: AppInfo) {
         switch app.code {
         case .ready, .starting:
@@ -148,8 +142,8 @@ struct NodeScreen: View {
 }
 
 private struct ApplicationRow: View {
-
     let app: AppInfo
+    let controlling: Bool
     let onOpen: () -> Void
     let onStart: () -> Void
     let onStop: () -> Void
@@ -183,25 +177,37 @@ private struct ApplicationRow: View {
 
             StatusBadge(text: stateText, color: theme.color(for: app.code))
 
-            if app.code == .starting || app.code == .stopping {
-                ProgressView()
-                    .frame(width: 28)
+            if controlling {
+                ProgressView().frame(width: 44)
             } else {
-                Button(action: app.code == .stopped ? onStart : onStop) {
-                    Text(app.code == .stopped ? l10n(MessageKeys.ACTION_START) : l10n(MessageKeys.ACTION_STOP))
-                        .font(Theme.caption)
-                        .foregroundStyle(theme.textPrimary)
-                        .frame(width: 44)
-                        .padding(.vertical, Theme.gapS - 2)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: Theme.radiusControl, style: .continuous)
-                                .strokeBorder(theme.hairline, lineWidth: Theme.hairlineWidth)
-                        )
+                VStack(spacing: Theme.gapS) {
+                    if app.code == .starting {
+                        control(l10n(MessageKeys.ACTION_RETRY), action: onStart)
+                    }
+                    if app.code == .stopped {
+                        control(l10n(MessageKeys.ACTION_START), action: onStart)
+                    } else {
+                        control(l10n(MessageKeys.ACTION_STOP), action: onStop)
+                    }
                 }
-                .buttonStyle(.plain)
             }
         }
         .frame(minHeight: Theme.appRowHeight)
+    }
+
+    private func control(_ label: String, action: @escaping () -> Void) -> some View {
+        let theme = Theme(colorScheme)
+        return Button(action: action) {
+            Text(label)
+                .font(Theme.caption)
+                .foregroundStyle(theme.textPrimary)
+                .frame(minWidth: 44, minHeight: 44)
+                .overlay(
+                    RoundedRectangle(cornerRadius: Theme.radiusControl, style: .continuous)
+                        .strokeBorder(theme.hairline, lineWidth: Theme.hairlineWidth)
+                )
+        }
+        .buttonStyle(.plain)
     }
 
     private var stateText: String {
@@ -209,9 +215,6 @@ private struct ApplicationRow: View {
     }
 }
 
-/// The one-line answer to "which way am I going in": local link or tunnel, said
-/// with the same words the row uses. A machine nothing answers for has no path to
-/// describe, and its own screen already says so.
 private func currentPathHint(_ path: Path?) -> String? {
     switch path?.link {
     case .local: return l10n(MessageKeys.NODE_CURRENT_LAN)

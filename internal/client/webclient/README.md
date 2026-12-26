@@ -41,7 +41,7 @@ Partitioned semantics are retained; malformed cookies are discarded. The respons
 policy also runs for redirects and protocol upgrades.
 
 Application trust requirements and the limits of these response filters are
-defined in the [application trust boundary](../../skills/remote-everything-app/SKILL.md#应用信任边界).
+defined in the [application trust boundary](../../../skills/remote-everything-app/SKILL.md#应用信任边界).
 
 ## Application first paint
 

@@ -35,6 +35,8 @@ Go 版本以 `go.mod` 为准；CI 和本地发布脚本都选择该版本构建�
 
 Release 可以走 `.github/workflows/release.yml`；CI 不可用或需要本地出包时，Windows 维护机使用 `scripts/release-local.ps1` 完成验证、跨平台 Go 构建、Android 签名、校验清单和 GitHub Release 发布。
 
+本地首次验证前，在 `clients/behavior/` 运行 `npm ci` 和 `npx playwright install chromium webkit`。`-Mode Validate` 会运行与持续集成相同的客户端行为测试，以及 Windows 维护脚本测试。
+
 ### 签名材料
 
 脚本默认读取 `Documents/key/android-release-v2.jks` 和 `Documents/key/android-release-v2.password.clixml`。密码文件由 Windows DPAPI 保护。两份文件不得提交；丢失签名密钥或密码后已安装客户端无法升级。
@@ -48,6 +50,7 @@ Release 可以走 `.github/workflows/release.yml`；CI 不可用或需要本地�
 ### 使用
 
 ```powershell
+pwsh ./scripts/release-local.ps1 -Mode Plan         # 列出工具链、检查范围、签名指纹和发布文件，无需签名密钥
 pwsh ./scripts/release-local.ps1 -Mode Validate     # 契约/技能/Go/Android/Windows 本地检查
 pwsh ./scripts/release-local.ps1 -Mode Build        # 验证并生成完整本地资产
 pwsh ./scripts/release-local.ps1 -Mode Draft        # 已有远端标签时创建草稿并上传
@@ -58,7 +61,7 @@ pwsh ./scripts/release-local.ps1 -Mode Publish -CreateTag  # 创建标签、推�
 
 ### 覆盖
 
-脚本执行：契约+版本校验、Skills 测试、Go 检查与测试、Gitleaks 全历史扫描、Android 构建签名、三平台双架构 Go 交叉构建、资产清单校验、Git 标签与 Release 发布。Windows 不能跑 macOS/iOS 检查，脚本仅在 macOS+Xcode 环境下执行原生 iOS 测试；HarmonyOS 侧脚本编译应用与测试两个 target 并做源码审计，插桩套件需要真机或模拟器，不在脚本里跑（见 [mobile-clients.md](mobile-clients.md)）。
+脚本执行：契约+版本校验、Skills 测试、Go 检查与测试、Gitleaks 全历史扫描、Android 构建签名、三平台双架构 Go 交叉构建、资产清单校验、Git 标签与 Release 发布。Windows 不能跑 macOS/iOS 检查，脚本仅在 macOS+Xcode 环境下执行原生 iOS 测试；HarmonyOS 侧脚本对应用和测试模块进行未签名构建和源码审计，安装到设备时再用本机证书签名，插桩套件需要真机或模拟器，不在脚本里跑（见 [mobile-clients.md](mobile-clients.md)）。
 
 ### 版本与通信协议版本
 

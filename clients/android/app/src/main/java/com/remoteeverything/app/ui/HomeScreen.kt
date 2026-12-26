@@ -52,14 +52,9 @@ import com.remoteeverything.core.model.Path
 fun HomeScreen(vm: AppModel, onAdd: () -> Unit, onSettings: () -> Unit, onNode: (Node) -> Unit, selected: String?, detail: @Composable () -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
     val semantic = LocalSemanticColors.current
-    // A screen wide enough for two panes shows the list and a node's
-    // applications side by side; anything narrower keeps one pane and a back arrow.
     val wide = LocalConfiguration.current.screenWidthDp >= WideScreenDp
     Scaffold(
         topBar = {
-            // A wide screen gives every pane its own bar, so the list keeps its
-            // actions while the pane beside it is settings or pairing. The phone
-            // keeps the one bar it has always had.
             if (!wide) {
                 HomeBar(vm = vm, onAdd = onAdd, onSettings = onSettings)
             }
@@ -67,8 +62,6 @@ fun HomeScreen(vm: AppModel, onAdd: () -> Unit, onSettings: () -> Unit, onNode: 
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
                 for (pending in state.pendingSetups.filter { it.pendingExpiresAtEpochMs > System.currentTimeMillis() }) {
-                    // A device that paired but is not approved yet: saying so is the
-                    // difference between "it did not work" and "it is waiting".
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -172,8 +165,6 @@ private fun HomeBar(
                 Icon(Icons.Default.Settings, contentDescription = l10n(MessageKeys.SETTINGS_TITLE))
             }
         },
-        // A bar inside a pane sits under insets the pane already took; taking them
-        // again would make this bar taller than the one beside it.
         windowInsets = if (embedded) WindowInsets(0, 0, 0, 0) else TopAppBarDefaults.windowInsets,
     )
 }
@@ -201,15 +192,6 @@ private fun NodeList(
 
 internal const val WideScreenDp = 840
 
-/** What a wide screen's right pane may show instead of a node's applications. */
-
-/**
- * One machine, as a row of its own: its name, and how this phone reaches it —
- * the same card the settings give a connection, because it is the same kind of
- * thing. The right-hand side says what the link *is* (a local link, a link over
- * the tunnel, or nothing answering), which is one answer even when the phone
- * holds several ways in: the one it would actually take.
- */
 @Composable
 private fun NodeRow(
     node: Node,
@@ -252,8 +234,6 @@ private fun NodeRow(
                 modifier = Modifier.weight(1f),
                 color = if (status == NodeStatus.OFFLINE) semantic.textTertiary else MaterialTheme.colorScheme.onSurface,
             )
-            // Which ways in this phone has, and which one it would take: a machine
-            // waited on by a person is a machine with more than one answer.
             if (status == NodeStatus.PENDING_APPROVAL || status == NodeStatus.UNKNOWN) {
                 StatusChip(label, color)
             } else {
@@ -262,5 +242,3 @@ private fun NodeRow(
         }
     }
 }
-
-

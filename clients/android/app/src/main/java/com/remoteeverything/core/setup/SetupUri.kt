@@ -2,14 +2,7 @@ package com.remoteeverything.core.setup
 
 import java.net.URI
 
-/**
- * Strict parser for the remote-everything://setup invitation URI, mirroring
- * contracts/setup-uri.schema.json: exactly the known parameters, each exactly
- * once, each shaped as the schema says. An invitation that does not parse
- * cleanly is not an invitation.
- */
 object SetupUri {
-
     data class Invitation(
         val node: String,
         val nodeName: String,
@@ -34,10 +27,6 @@ object SetupUri {
 
     fun parse(text: String): Invitation {
         val trimmed = text.trim()
-        // A URI is ASCII, and a specific ASCII at that: a bare space, a control
-        // character, or a non-ASCII character (a Chinese name not percent-encoded)
-        // is not a link this client reads — the same refusal the strict side gives,
-        // ahead of what the platform parser happens to tolerate.
         if (uriChars.containsMatchIn(trimmed)) {
             throw Rejected("not a URI")
         }
@@ -101,12 +90,6 @@ object SetupUri {
         )
     }
 
-    /**
-     * Percent-decoding with form semantics ('+' is a space), hand-rolled on
-     * purpose: this is a security boundary, and the platform decoder's charset
-     * overload needs API 33. Bytes are collected and decoded as UTF-8 once, so
-     * multi-byte escapes work.
-     */
     private fun decode(value: String): String {
         val bytes = java.io.ByteArrayOutputStream(value.length)
         fun flushLiteral(from: Int, to: Int) {
@@ -154,8 +137,6 @@ object SetupUri {
         val open = authority.indexOf('[')
         if (open >= 0) {
             if (open != 0) return false
-            // An IPv6 literal: the host is inside the brackets, and a port, when
-            // one is given, follows the closing bracket — `[::1]` has no port.
             val close = authority.indexOf(']', open)
             if (close < 0) return false
             host = authority.substring(open + 1, close)

@@ -27,8 +27,6 @@ import com.remoteeverything.core.model.LinkKind
 import com.remoteeverything.core.model.MessageKeys
 import com.remoteeverything.core.model.Path
 
-/** The pieces more than one screen draws: a state chip and the centered empty-or-broken message. */
-
 @Composable
 fun StatusChip(label: String, color: Color) {
     Surface(
@@ -41,13 +39,6 @@ fun StatusChip(label: String, color: Color) {
     }
 }
 
-/**
- * The ways in this phone has to one machine: a local link, a link over the tunnel,
- * or both — each a dot and a word, with the one that would actually be taken
- * standing out and the other left quiet. Two links is the ordinary state of a phone
- * that paired over the internet and later met the gateway at home, and seeing both
- * is how a person knows that losing one of them is not losing the machine.
- */
 @Composable
 fun LinkChips(paths: List<Path>, inUse: Path?) {
     val semantic = LocalSemanticColors.current

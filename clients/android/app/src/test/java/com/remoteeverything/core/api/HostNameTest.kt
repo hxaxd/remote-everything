@@ -4,13 +4,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * A certificate speaks for a host or it does not: an exact name, or a wildcard
- * that covers exactly one label. A suffix match is how `evil-example.com` would
- * speak for `example.com`.
- */
 class HostNameTest {
-
     @Test
     fun `an exact name matches itself`() {
         assertTrue(dnsNameMatches("gw.example.com", "gw.example.com"))

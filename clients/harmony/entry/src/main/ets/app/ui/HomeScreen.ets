@@ -1,7 +1,3 @@
-// S0 (Empty) and S1 (Node list) — one screen, the way the other clients draw it:
-// a top bar with refresh, add and settings; a banner for a pairing that is waiting
-// for its approval; the node list, or the three-line empty state.
-
 import { GatewayPath, LinkKind, NodeStatus } from '../../core/model/Models';
 import { MessageKeys } from '../../core/model/MessageKeys';
 import { model, NodeRow } from '../AppModel';
@@ -10,7 +6,6 @@ import { Strings } from '../i18n/Strings';
 import { Metrics, TypeScale, withAlpha, tileAlpha } from '../theme/Tokens';
 import { BusyLine, EmptyState, Header, StateBadge, nodeTone, palette } from './Components';
 
-/** The home screen: the bar, the banners, and the list — or the empty state. */
 @ComponentV2
 export struct HomeScreen {
   build() {
@@ -32,12 +27,7 @@ export struct HomeScreen {
           model.refreshNodes();
         }
       })
-      // The list's pull-refresh indicator is the one spinner; the header's arrow
-      // stays a quiet icon, the way the other clients draw it.
       ForEach(model.pendingSetups, (pending: StagedSetup) => {
-        // A device that paired but is not approved yet: saying so is the difference
-        // between "it did not work" and "it is waiting" — with the one thing a
-        // person can do about it right on the banner.
         Row({ space: Metrics.gapS }) {
           StateBadge({
             label: Strings.text(MessageKeys.NODE_PENDING),
@@ -72,9 +62,6 @@ export struct HomeScreen {
         .alignItems(VerticalAlign.Center)
         .padding({ left: Metrics.pageMargin, right: Metrics.pageMargin, top: Metrics.gapS, bottom: Metrics.gapS })
       }, (pending: StagedSetup) => `${pending.origin}|${pending.certificateFingerprint}`)
-      // The gesture is the pull; the progress is the Refresh's own spinner
-      // (pitfalls §5). An empty list is a list: the empty state pulls the same way,
-      // so both live inside the one Refresh.
       Refresh({ refreshing: model.refreshing }) {
         if (model.nodes.length === 0) {
           Scroll() {
@@ -101,9 +88,7 @@ export struct HomeScreen {
               }
               .padding({ left: Metrics.gapM, right: Metrics.gapM })
             }, (row: NodeRow) =>
-              // The key carries what the row draws — state and the way in — so a
-              // refresh that changes them redraws the row instead of keeping the
-              // old one on screen under an unchanged id.
+              // ArkUI reuses a row while its key is unchanged, including values passed by copy.
               `${row.node.id}|${row.status}|${row.chosen === null ? '' : row.chosen.origin}`)
           }
           .width('100%')
@@ -121,7 +106,6 @@ export struct HomeScreen {
     .backgroundColor(palette(model.dark).bg)
   }
 
-  /** One dot and one word per way in that exists, the one in use standing out. */
   @Builder
   LinkDotsView(row: NodeRow) {
     Row({ space: Metrics.gapM }) {
@@ -153,9 +137,6 @@ export struct HomeScreen {
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .layoutWeight(1)
-      // Which ways in this device has, and which one it would take. A node nobody
-      // has answered for yet, and one waiting for its approval, wear their state
-      // instead — there are no roads to describe.
       if (row.status === NodeStatus.PendingApproval || row.status === NodeStatus.Unknown) {
         StateBadge({
           label: Strings.text(MessageKeys.forNodeStatus(row.status)),
@@ -170,12 +151,6 @@ export struct HomeScreen {
     .height(Metrics.rowNode)
     .padding({ left: Metrics.gapM, right: Metrics.gapM })
     .alignItems(VerticalAlign.Center)
-    // One machine is one card, the same one the settings give a connection: a
-    // list of flat rows is a list a person cannot tell apart at a glance. The
-    // horizontal inset is the ListItem's padding — a 100% card plus its own
-    // margins is wider than the screen, and its right side goes past the glass.
-    // The machine whose page is open wears the accent, the way the other
-    // clients mark the row in use.
     .backgroundColor(model.catalogNodeId === row.node.id
       ? withAlpha(palette(model.dark).accent, tileAlpha(model.dark))
       : palette(model.dark).bgElevated)

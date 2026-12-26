@@ -1,35 +1,4 @@
-// S4 — one application, in a WebView, with nothing of this app over it.
-//
-// Each visit owns the private browser context until cookies are saved and teardown completes.
-// Only encrypted cookies persist between visits; other website storage is ephemeral.
-//
-// The screen belongs to the page: no header, no system bars, and everything a chrome
-// would carry waits behind the back gesture in `WebPanel` — how the screen is held,
-// how the page introduces itself, a reload, and the way out. Those two choices are per
-// application and outlive the visit.
-//
-// What this screen does have to do, because the entrance authenticates every request
-// — the WebView's included:
-//
-//   * present the device certificate. The identity is fetched from the certificate
-//     manager *before* the first navigation, and the request is answered synchronously
-//     in the challenge callback with `confirm(identity, CredentialType.CREDENTIAL_APP)`.
-//     A callback that has to await anything is a callback that times out (pitfalls
-//     §1.3), and answering `cancel` for want of an identity would poison the kernel's
-//     cache for that host and port.
-//   * decide about the gateway's own certificate if it is self-signed, using the pin
-//     its invitation carried. A mismatch cancels the navigation; there is no way past
-//     it, and the fallback is a failed page with a retry, not a warning the user can
-//     click away.
-//
-// The URL is the Web component's static initial value and nothing else: every
-// navigation goes through `controller.loadUrl` (pitfalls §2.4), and a retry builds the
-// component again rather than reassigning its source.
-
-import { abilityAccessCtrl, common, PermissionRequestResult, Permissions } from '@kit.AbilityKit';
-import { picker } from '@kit.CoreFileKit';
-import { uniformTypeDescriptor } from '@kit.ArkData';
-import { photoAccessHelper } from '@kit.MediaLibraryKit';
+import { common } from '@kit.AbilityKit';
 import { webview } from '@kit.ArkWeb';
 import { ServerPin } from '../../core/model/Models';
 import { MessageKeys } from '../../core/model/MessageKeys';
@@ -46,10 +15,7 @@ import { WebPanel } from './WebPanel';
 import { WebSessions } from './WebSessions';
 import { WebDownloads } from './WebDownloads';
 import { WebPermissions } from './WebPermissions';
-
-const MAX_PICKED_FILES = 9;
-
-/** How many renderer crashes one visit rebuilds from before the page gives up. */
+import { showWebFileChooser } from './WebFileChooser';
 const MAX_RENDER_REBUILDS = 2;
 
 @ComponentV2
@@ -72,7 +38,6 @@ export struct WebScreen {
   private releaseTask: Promise<void> | null = null;
   private rendererDead: boolean = false;
   private defaultUserAgent: string = '';
-  /** Renderer crashes this visit has rebuilt from, before the page gives up. */
   private renderCrashes: number = 0;
   private videoFullscreen: FullScreenExitHandler | null = null;
   private permissionEpoch: number = 0;
@@ -82,8 +47,6 @@ export struct WebScreen {
       Stack({ alignContent: Alignment.Bottom }) {
         Column() {
           if (this.url === '' && (model.webFailed !== '' || this.loadFailed)) {
-            // The failed page has the two things a person can do about it: ask
-            // again, and leave — the same pair the other clients offer.
             Notice({
               title: Strings.text(MessageKeys.WEB_LOAD_FAILED),
               body: model.webFailed === '' ? '' : Strings.text(model.webFailed),
@@ -100,8 +63,7 @@ export struct WebScreen {
           } else if (this.url === '') {
             this.LoadingSurface()
           } else {
-            // The address is the component's static initial value; every navigation
-            // after it goes through the controller (pitfalls §2.4).
+            // The Web component reads its initial URL once. Later navigations use the controller.
             Web({ src: this.url, controller: this.controller, incognitoMode: true })
               .multiWindowAccess(true)
               .onWindowNew((event: OnWindowNewEvent) => {
@@ -116,8 +78,6 @@ export struct WebScreen {
               .javaScriptAccess(true)
               .domStorageAccess(true)
               .fileAccess(false)
-              // Applications such as video conferences and music players run on their
-              // own; requiring a gesture is what made them look broken.
               .mediaPlayGestureAccess(false)
               .onControllerAttached(() => {
                 try {
@@ -125,8 +85,7 @@ export struct WebScreen {
                 } catch (error) {
                   model.showToast(MessageKeys.WEB_DOWNLOAD_FAILED);
                 }
-                // The one moment a custom user agent can be set before this
-                // component's first request goes out.
+                // Set the user agent before the first request leaves this controller.
                 this.applyUserAgent(this.prefs.userAgent, false);
               })
               .onClientAuthenticationRequest((event: OnClientAuthenticationEvent) => {
@@ -135,19 +94,14 @@ export struct WebScreen {
               .onSslErrorEvent((event: SslErrorEvent) => {
                 this.decideAboutCertificate(event);
               })
-              .onShowFileSelector((event: OnShowFileSelectorEvent) => {
-                this.pickFiles(event);
-                return true;
-              })
+              .onShowFileSelector((event: OnShowFileSelectorEvent) => showWebFileChooser(event, model.abilityContext()))
               .onPermissionRequest((event: OnPermissionRequestEvent) => {
-                this.decideAboutPermission(event);
+                WebPermissions.requestMedia(event, model.abilityContext(), this.permissionFor(event.request.getOrigin()));
               })
               .onGeolocationShow((event: OnGeolocationShowEvent) => {
-                this.decideAboutLocation(event);
+                WebPermissions.requestLocation(event, model.abilityContext(), this.permissionFor(event.origin));
               })
               .onFullScreenEnter((event: FullScreenEnterEvent) => {
-                // A video that has gone full screen has the screen: the panel is gone,
-                // and the way back leaves the full screen before anything else.
                 this.panelShown = false;
                 this.videoFullscreen = event.handler;
               })
@@ -165,8 +119,6 @@ export struct WebScreen {
                 if (!this.closing && !this.disposed) { this.pagePainted = true; }
               })
               .onErrorReceive((event: OnErrorReceiveEvent) => {
-                // A resource that failed is not a page that failed: only the main frame
-                // turns this screen into its failed state.
                 if (!this.closing && event.request.isMainFrame()) {
                   this.loadFailed = true;
                 }
@@ -181,7 +133,6 @@ export struct WebScreen {
                   this.retry(false);
                 }
               })
-              // Pages without their own background use the browser's white canvas.
               .darkMode(WebDarkMode.Auto)
               .forceDarkAccess(false)
               .backgroundColor('#FFFFFF')
@@ -192,15 +143,11 @@ export struct WebScreen {
         .transition(SCREEN_FADE)
         .backgroundColor(palette(model.dark).bg)
 
-        // Keep the native theme over a new browser until it has actual content.
-        // Later document navigation may restore a cached page without another FCP.
         if (this.url !== '' && !this.pagePainted && model.webFailed === '' && !this.loadFailed) {
           this.LoadingSurface()
         }
 
         if (this.url !== '' && (model.webFailed !== '' || this.loadFailed)) {
-          // The failed page has the two things a person can do about it: ask
-          // again, and leave — the same pair the other clients offer.
           Notice({
             title: Strings.text(MessageKeys.WEB_LOAD_FAILED),
             body: model.webFailed === '' ? '' : Strings.text(model.webFailed),
@@ -239,9 +186,13 @@ export struct WebScreen {
               })
               .onClientAuthenticationRequest((event: OnClientAuthenticationEvent) => { this.presentCertificate(event); })
               .onSslErrorEvent((event: SslErrorEvent) => { this.decideAboutCertificate(event); })
-              .onShowFileSelector((event: OnShowFileSelectorEvent) => { this.pickFiles(event); return true; })
-              .onPermissionRequest((event: OnPermissionRequestEvent) => { this.decideAboutPermission(event); })
-              .onGeolocationShow((event: OnGeolocationShowEvent) => { this.decideAboutLocation(event); })
+              .onShowFileSelector((event: OnShowFileSelectorEvent) => showWebFileChooser(event, model.abilityContext()))
+              .onPermissionRequest((event: OnPermissionRequestEvent) => {
+                WebPermissions.requestMedia(event, model.abilityContext(), this.permissionFor(event.request.getOrigin()));
+              })
+              .onGeolocationShow((event: OnGeolocationShowEvent) => {
+                WebPermissions.requestLocation(event, model.abilityContext(), this.permissionFor(event.origin));
+              })
               .onLoadIntercept((event: OnLoadInterceptEvent) => {
                 const url: string = event.data.getRequestUrl();
                 if (url.startsWith('https://') || url.startsWith('about:')) { return false; }
@@ -288,23 +239,13 @@ export struct WebScreen {
     .hideTitleBar(true)
     .backgroundColor(palette(model.dark).bg)
     .onBackPressed(() => {
-      // The way back opens this application's panel: the same gesture in every other
-      // app is a menu, and leaving is the panel's decision, not the gesture's.
       return this.handleBack();
     })
     .onShown(() => {
-      // Coming back — from the background, from a system dialog, from anywhere the
-      // screen was merely covered: the session and the page are exactly as they
-      // were left, which is what a surviving WebView means. Only a session that
-      // already ended in a failure asks the gateway again on its retry.
       if (model.web === null && model.webFailed === '' && model.selectedApp !== null) {
         this.prepared = false;
       }
       this.startPreparation();
-    })
-    .onHidden(() => {
-      // Covered, not left: the session stays, the page keeps its state. The screen
-      // is given back when the visit actually ends, in onWillDisappear.
     })
     .onWillDisappear(() => {
       this.leaveScreen();
@@ -325,7 +266,6 @@ export struct WebScreen {
     .backgroundColor(palette(model.dark).bg)
   }
 
-  /** Asks the gateway where the application is, and gets the identity ready first. */
   private startPreparation(): void {
     if (this.prepared || this.closing || this.disposed) { return; }
     this.preparation = this.prepare();
@@ -344,8 +284,6 @@ export struct WebScreen {
     this.prefs = model.webAppPrefs(this.appKey(app.id));
     WindowLayout.applyFullscreen(this.hostContext(), true);
     WindowLayout.applyOrientation(this.hostContext(), this.prefs.orientation);
-    // The identity is fetched before anything navigates: a challenge answered late is
-    // a challenge the kernel has already given up on.
     await model.beginWeb(model.catalogNodeId, app);
     model.openAppSettled();
     const session = model.web;
@@ -436,7 +374,6 @@ export struct WebScreen {
     });
   }
 
-  /** The page again, on purpose: what the panel's refresh means. */
   private reload(): void {
     this.retry();
   }
@@ -449,7 +386,6 @@ export struct WebScreen {
     }
   }
 
-  /** The back gesture: out of full screen, then the panel, and only then nothing. */
   private handleBack(): boolean {
     if (this.closing) { return true; }
     if (this.popupShown) { this.closePopup(); return true; }
@@ -459,7 +395,6 @@ export struct WebScreen {
       try {
         fullscreen.exitFullScreen();
       } catch (error) {
-        // The page left full screen on its own.
       }
       return true;
     }
@@ -471,7 +406,6 @@ export struct WebScreen {
     return true;
   }
 
-  /** Leaving the screen gives the screen back: the bars, and the orientation. */
   private leaveScreen(): void {
     this.disposed = true;
     this.release().catch(() => { model.showToast(MessageKeys.WEB_SESSION_FAILED); });
@@ -482,9 +416,6 @@ export struct WebScreen {
     model.closeWeb();
   }
 
-  // The setting changes; the panel stays. Refresh and Exit are the two that finish
-  // something — a choice here is a choice a person may want to follow with another
-  // one, and a menu that closes under the hand is a menu that has to be reopened.
   private chooseOrientation(orientation: WebOrientation): void {
     this.prefs = this.prefs.withOrientation(orientation);
     model.saveWebAppPrefs(this.currentAppKey(), this.prefs);
@@ -497,7 +428,6 @@ export struct WebScreen {
     this.applyUserAgent(userAgent, true);
   }
 
-  /** A page that asks for a desktop is asking for a desktop. */
   private applyUserAgent(userAgent: WebUserAgent, reload: boolean): void {
     try {
       if (this.defaultUserAgent === '') {
@@ -508,17 +438,13 @@ export struct WebScreen {
         : this.defaultUserAgent;
       this.controller.setCustomUserAgent(agent);
       if (reload) {
-        // The page is loaded again rather than refreshed: a refresh re-issues the
-        // request the page was fetched with, headers and all, so the identity just
-        // chosen would only appear on the load after next.
+        // A refresh would reuse the previous user agent.
         this.loadCurrentPage();
       }
     } catch (error) {
-      // A controller that is not bound yet: the agent is applied on the next visit.
     }
   }
 
-  /** The address the page is on now, read again — the same page, this time as asked. */
   private loadCurrentPage(): void {
     try {
       const current: string = this.controller.getUrl();
@@ -532,15 +458,10 @@ export struct WebScreen {
     }
   }
 
-  /**
-   * The mobile token goes and the phone becomes a desktop: the engine and its version
-   * stay, because they are the truth about what is rendering.
-   */
   private static desktopUserAgent(mobile: string): string {
     const webkit: string = WebScreen.match(mobile, 'AppleWebKit/[0-9.]+', 'AppleWebKit/537.36');
     const chrome: string = WebScreen.match(mobile, 'Chrome/[0-9.]+', '');
     if (chrome === '') {
-      // The token and its separating space go, or the remains carry a stray gap.
       return mobile.replace('Mobile ', '');
     }
     return `Mozilla/5.0 (X11; Linux x86_64) ${webkit} (KHTML, like Gecko) ${chrome} Safari/537.36`;
@@ -555,7 +476,6 @@ export struct WebScreen {
     return `${model.catalogNodeId}/${appId}`;
   }
 
-  /** The key this visit's preferences live under — the node and the app it opened. */
   private currentAppKey(): string {
     const app = model.selectedApp;
     return this.appKey(app === null ? '' : app.id);
@@ -569,140 +489,12 @@ export struct WebScreen {
     }
   }
 
-  // --- what the page may ask the device for ------------------------------------
-
-  /**
-   * A file to upload, through the platform's own picker: pictures and videos from the
-   * photo picker, and everything else from the document picker.
-   */
-  private pickFiles(event: OnShowFileSelectorEvent): void {
-    const context: common.UIAbilityContext | null = model.abilityContext();
-    if (context === null) {
-      event.result.handleFileList([]);
-      return;
-    }
-    const accepts: string[] = event.fileSelector.getAcceptType();
-    const multiple: boolean = event.fileSelector.getMode() === FileSelectorMode.FileOpenMultipleMode;
-    let mediaOnly: boolean = accepts.length > 0;
-    for (const accept of accepts) {
-      if (!accept.startsWith('image/') && !accept.startsWith('video/')) {
-        mediaOnly = false;
-      }
-    }
-    if (mediaOnly) {
-      this.pickPhotos(event, multiple, accepts);
-      return;
-    }
-    this.pickDocuments(context, event, multiple);
-  }
-
-  private pickPhotos(event: OnShowFileSelectorEvent, multiple: boolean, accepts: string[]): void {
-    const options: photoAccessHelper.PhotoSelectOptions = new photoAccessHelper.PhotoSelectOptions();
-    options.MIMEType = accepts.every((accept: string) => accept.startsWith('image/')) ? photoAccessHelper.PhotoViewMIMETypes.IMAGE_TYPE :
-      accepts.every((accept: string) => accept.startsWith('video/')) ? photoAccessHelper.PhotoViewMIMETypes.VIDEO_TYPE : photoAccessHelper.PhotoViewMIMETypes.IMAGE_VIDEO_TYPE;
-    options.maxSelectNumber = multiple ? MAX_PICKED_FILES : 1;
-    const photoPicker: photoAccessHelper.PhotoViewPicker = new photoAccessHelper.PhotoViewPicker();
-    photoPicker.select(options).then((result: photoAccessHelper.PhotoSelectResult) => {
-      event.result.handleFileList(result.photoUris);
-    }).catch((error: Object) => {
-      event.result.handleFileList([]);
-    });
-  }
-
-  private pickDocuments(context: common.UIAbilityContext, event: OnShowFileSelectorEvent, multiple: boolean): void {
-    const options: picker.DocumentSelectOptions = new picker.DocumentSelectOptions();
-    const extensions: string[] = [];
-    let canFilter: boolean = true;
-    for (const accept of event.fileSelector.getAcceptType()) {
-      if (/^\.[a-zA-Z0-9]+$/.test(accept)) { extensions.push(accept); continue; }
-      try {
-        const types: string[] = uniformTypeDescriptor.getUniformDataTypesByMIMEType(accept);
-        let found: boolean = false;
-        for (const type of types) {
-          for (const extension of uniformTypeDescriptor.getTypeDescriptor(type).filenameExtensions) {
-            extensions.push(extension.startsWith('.') ? extension : `.${extension}`); found = true;
-          }
-        }
-        if (!found) { canFilter = false; }
-      } catch (error) { canFilter = false; }
-    }
-    if (canFilter && extensions.length > 0) { options.fileSuffixFilters = [Array.from(new Set<string>(extensions)).join(',')]; }
-    options.maxSelectNumber = multiple ? MAX_PICKED_FILES : 1;
-    const documentPicker: picker.DocumentViewPicker = new picker.DocumentViewPicker(context);
-    documentPicker.select(options).then((uris: string[]) => {
-      event.result.handleFileList(uris);
-    }).catch((error: Object) => {
-      event.result.handleFileList([]);
-    });
-  }
-
-  /**
-   * The camera and the microphone, for the gateway's own pages only, and only after
-   * the platform has actually granted them.
-   */
-  private decideAboutPermission(event: OnPermissionRequestEvent): void {
+  private permissionFor(origin: string): () => boolean {
+    // A system prompt can outlive the page that requested access.
     const epoch: number = this.permissionEpoch;
-    const host: string = hostOf(event.request.getOrigin());
-    if (!event.request.getOrigin().startsWith('https://') || !this.isKnownApplicationHost(host)) {
-      event.request.deny();
-      return;
-    }
-    const wanted: string[] = event.request.getAccessibleResource();
-    const needed: Permissions[] | null = WebPermissions.required(wanted);
-    const context: common.UIAbilityContext | null = model.abilityContext();
-    if (needed === null || context === null) {
-      event.request.deny();
-      return;
-    }
-    abilityAccessCtrl.createAtManager().requestPermissionsFromUser(context, needed)
-      .then((result: PermissionRequestResult) => {
-        let granted: boolean = epoch === this.permissionEpoch && !this.closing && !this.disposed && result.authResults.length === needed.length;
-        for (const answer of result.authResults) {
-          if (answer !== abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED) {
-            granted = false;
-          }
-        }
-        if (granted) {
-          event.request.grant(wanted);
-        } else {
-          event.request.deny();
-        }
-      })
-      .catch((error: Object) => {
-        event.request.deny();
-      });
+    return (): boolean => epoch === this.permissionEpoch && !this.closing && !this.disposed &&
+      origin.startsWith('https://') && this.isKnownApplicationHost(hostOf(origin));
   }
-
-  /** A page that asks where it is, for the gateway's own pages only. */
-  private decideAboutLocation(event: OnGeolocationShowEvent): void {
-    const epoch: number = this.permissionEpoch;
-    const host: string = hostOf(event.origin);
-    const context: common.UIAbilityContext | null = model.abilityContext();
-    if (!event.origin.startsWith('https://') || !this.isKnownApplicationHost(host) || context === null) {
-      event.geolocation.invoke(event.origin, false, false);
-      return;
-    }
-    const permissions: Permissions[] = ['ohos.permission.LOCATION', 'ohos.permission.APPROXIMATELY_LOCATION'];
-    abilityAccessCtrl.createAtManager().requestPermissionsFromUser(context, permissions)
-      .then((result: PermissionRequestResult) => {
-        let granted: boolean = false;
-        for (const answer of result.authResults) {
-          if (answer === abilityAccessCtrl.GrantStatus.PERMISSION_GRANTED) {
-            granted = true;
-          }
-        }
-        event.geolocation.invoke(event.origin, granted && epoch === this.permissionEpoch && !this.closing && !this.disposed, false);
-      })
-      .catch((error: Object) => {
-        event.geolocation.invoke(event.origin, false, false);
-      });
-  }
-
-  /**
-   * A link that leaves the gateway goes to the system: this WebView carries a device
-   * certificate, and it is not for other sites. Everything inside the gateway's own
-   * hosts — including the popups a page opens for itself — stays in the page.
-   */
   private interceptLoad(event: OnLoadInterceptEvent): boolean {
     if (!event.data.isMainFrame()) {
       return false;
@@ -723,33 +515,25 @@ export struct WebScreen {
     return true;
   }
 
-  private openExternally(url: string): void {
+  private async openExternally(url: string): Promise<void> {
     const context: common.UIAbilityContext | null = model.abilityContext();
     if (context === null) {
       return;
     }
     try {
-      context.startAbility({
+      await context.startAbility({
         action: 'ohos.want.action.viewData',
         entities: ['entity.system.browsable'],
         uri: url
-      }).catch((error: Object) => {
-        // Nothing on this device handles that address.
       });
     } catch (error) {
-      // Same.
     }
   }
 
-  /**
-   * The certificate challenge. Everything here is synchronous, and the certificate is
-   * only offered to a host that belongs to this gateway.
-   */
   private presentCertificate(event: OnClientAuthenticationEvent): void {
     const session = model.web;
     if (session === null) {
-      // Nothing to present: the navigation was already refused a moment ago, and
-      // cancelling here would only teach the kernel not to ask again.
+      // Canceling a stale challenge can suppress later certificate requests.
       return;
     }
     if (!this.isKnownApplicationHost(event.host) ||
@@ -759,14 +543,9 @@ export struct WebScreen {
     try {
       event.handler.confirm(session.keyUri, CredentialType.CREDENTIAL_APP);
     } catch (error) {
-      // A handler that has already been answered cannot be answered again.
     }
   }
 
-  /**
-   * Whether the host is one this gateway serves: its own, the application origin it
-   * answered with, or a host inside its domain.
-   */
   private isKnownApplicationHost(host: string): boolean {
     const session = model.web;
     if (session === null) {
@@ -778,13 +557,10 @@ export struct WebScreen {
     return model.isKnownApplicationHost(session.gatewayOrigin, host);
   }
 
-  /** Whether the gateway's own certificate may be used. */
   private decideAboutCertificate(event: SslErrorEvent): void {
     const session = model.web;
     const pin: ServerPin | null = session === null ? null : session.serverPin;
     if (pin === null) {
-      // A gateway with a domain is verified by the platform; anything it refuses is
-      // refused here too.
       this.refuse(event);
       return;
     }
@@ -798,7 +574,6 @@ export struct WebScreen {
     try {
       event.handler.handleConfirm();
     } catch (error) {
-      // The decision was already made for this navigation.
     }
   }
 
@@ -806,7 +581,6 @@ export struct WebScreen {
     try {
       event.handler.handleCancel();
     } catch (error) {
-      // The decision was already made for this navigation.
     }
     model.failWeb(MessageKeys.PAIR_NETWORK);
     this.loadFailed = true;

@@ -10,9 +10,6 @@ import com.remoteeverything.core.api.coversHost
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 
-/**
- * Validates SSL certificates against pinned self-signed public keys for LAN gateways.
- */
 class WebPinningClient(
     private val pinProvider: () -> ServerPin?,
     private val isAllowedHost: (String) -> Boolean,

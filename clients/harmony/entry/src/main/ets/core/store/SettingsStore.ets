@@ -1,16 +1,3 @@
-// Local persistence in one home, the way the other two clients keep it: the two
-// settings that outlive a session (language, appearance), and the identity index —
-// which gateways this device holds a credential for, and the one reference to each
-// credential. The credential itself is never here: it is in platform secure
-// storage, and `credentialRef` is what names it.
-//
-// The two halves ride on the media this platform gives each: settings live in
-// preferences and are read before the first frame; the identity index is one JSON
-// document written whole through one rename, and read strictly — a field this
-// client does not know, or one that is missing, means the file is not this
-// client's and its contents are not acted on. An unreadable store is a store with
-// the defaults in it, never a crash.
-
 import { preferences } from '@kit.ArkData';
 import { Appearance, Identity, Language, ServerPin } from '../model/Models';
 import { JsonReader } from '../json/Strict';
@@ -20,8 +7,6 @@ import { WebAppPrefs } from './WebAppPrefs';
 const STORE_NAME = 'settings';
 const KEY_LANGUAGE = 'language';
 const KEY_APPEARANCE = 'appearance';
-/** The node page that was open when the app last left, for a cold start to return to. */
-/** One preferences entry per application, named by the application. */
 const PREFIX_WEB_PREFS = 'web_prefs.';
 
 const INDEX_FILE = 'identity/index.json';
@@ -121,8 +106,6 @@ export class SettingsStore {
     this.store = store;
   }
 
-  // ---- Settings ----------------------------------------------------------------
-
   open(context: Context): Settings {
     try {
       this.store = preferences.getPreferencesSync(context, { name: STORE_NAME });
@@ -143,7 +126,6 @@ export class SettingsStore {
       const appearance: string = store.getSync(KEY_APPEARANCE, '') as string;
       return new Settings(readLanguage(language), readAppearance(appearance));
     } catch (error) {
-      // A store that cannot be read is a store with the defaults in it.
       return Settings.defaults();
     }
   }
@@ -157,18 +139,9 @@ export class SettingsStore {
       this.store.putSync(KEY_APPEARANCE, settings.appearance);
       this.store.flushSync();
     } catch (error) {
-      // A setting that could not be written is a setting for this run only; the app
-      // stays usable and the next change tries again.
     }
   }
 
-  // ---- What the web host remembers per application -----------------------------
-
-  /**
-   * One application's panel choices, as `nodeId/appId` names it. The defaults come
-   * back for an application whose panel was never touched, and for a stored value
-   * this client does not recognise.
-   */
   readWebAppPrefs(appKey: string): WebAppPrefs {
     const store: preferences.Preferences | null = this.store;
     if (store === null) {
@@ -194,14 +167,9 @@ export class SettingsStore {
       store.putSync(PREFIX_WEB_PREFS + appKey, prefs.encode());
       store.flushSync();
     } catch (error) {
-      // A choice that could not be written is a choice for this visit only; the
-      // application stays usable and the next change tries again.
     }
   }
 
-  // ---- The identity index ------------------------------------------------------
-
-  /** Every identity on record, in the order they were added. */
   readIdentities(): Identity[] {
     const text: string | null = AtomicFile.readText(INDEX_FILE);
     if (text === null) {
@@ -219,9 +187,6 @@ export class SettingsStore {
       }
       return identities;
     } catch (error) {
-      // A file this client cannot read is a file it does not act on. It is left
-      // where it is rather than overwritten: what it holds may still be readable by
-      // hand, and writing over it would destroy that.
       return [];
     }
   }

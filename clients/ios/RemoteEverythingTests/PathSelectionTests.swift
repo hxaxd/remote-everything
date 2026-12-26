@@ -1,10 +1,7 @@
 import XCTest
 @testable import RemoteEverything
 
-/// Path choice is silent and network-scoped (ui-contract §4), and the merged
-/// node list is the only place a node exists on this side.
 final class PathSelectionTests: XCTestCase {
-
     private func path(origin: String, reachable: Bool?, latency: Int?, isPrivate: Bool) -> Path {
         Path(origin: origin, reachable: reachable, latencyMs: latency, isPrivate: isPrivate, lastCheckedAt: nil)
     }
@@ -56,11 +53,6 @@ final class PathSelectionTests: XCTestCase {
         XCTAssertEqual(cache.resolve(node: moved, networkKey: "cellular")?.origin, "https://gw.example.com")
     }
 
-    // MARK: - The remembered choice
-
-    /// The remembered choice holds while it answers *and* while it is still the
-    /// best class there is — the cases clients/behavior/fixtures/paths.json pins,
-    /// in the same order.
     func testARememberedTunnelGivesWayToAPrivatePathThatHasBecomeReachable() {
         let cache = PathSelector.Cache()
         let tunnelOnly = Node(id: "n", name: "Desk", paths: [
@@ -113,8 +105,6 @@ final class PathSelectionTests: XCTestCase {
             path(origin: "https://slow.example.com", reachable: true, latency: 90, isPrivate: false),
             path(origin: "https://gw.example.com", reachable: true, latency: 20, isPrivate: false),
         ])
-        // Kept: the choice is remembered inside a class, which is what stops a poll
-        // from flapping between two tunnels.
         XCTAssertEqual(cache.resolve(node: both, networkKey: "wifi")?.origin, "https://slow.example.com")
     }
 
@@ -138,7 +128,6 @@ final class PathSelectionTests: XCTestCase {
         XCTAssertEqual(cache.resolve(node: node1, networkKey: "wifi")?.origin, "https://gw1.example.com")
         XCTAssertEqual(cache.resolve(node: node2, networkKey: "wifi")?.origin, "https://gw2.example.com")
 
-        // Invalidate node1 only
         cache.invalidate(nodeID: "n1")
 
         let node1Updated = Node(id: "n1", name: "Desk", paths: [
@@ -150,9 +139,7 @@ final class PathSelectionTests: XCTestCase {
             path(origin: "https://faster.example.com", reachable: true, latency: 5, isPrivate: false),
         ])
 
-        // node1 re-evaluates because it was invalidated
         XCTAssertEqual(cache.resolve(node: node1Updated, networkKey: "wifi")?.origin, "https://faster.example.com")
-        // node2 keeps its cached choice because its path is still reachable and it was not invalidated
         XCTAssertEqual(cache.resolve(node: node2Updated, networkKey: "wifi")?.origin, "https://gw2.example.com")
     }
 
@@ -174,8 +161,6 @@ final class PathSelectionTests: XCTestCase {
         XCTAssertTrue(NodeMerge.isPrivateOrigin("https://192.168.1.4:8443"))
         XCTAssertFalse(NodeMerge.isPrivateOrigin("https://gw.example.com"))
     }
-
-    // MARK: - Merging
 
     func testOneNodeSeenThroughTwoGatewaysIsOneRowWithTwoPaths() {
         let lan = Identity(

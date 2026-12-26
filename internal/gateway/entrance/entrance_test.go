@@ -20,13 +20,8 @@ const (
 	testOrigin         = "https://remote.example.com"
 )
 
-// stubNodes is the one machine the stub gateway serves: a request names it by its
-// id, and an invitation says which one it opens.
 var stubNodes = []gatewaycore.Node{{ID: strings.Repeat("11", 32), Name: "Desk", Address: "127.0.0.1:58628"}}
 
-// stubGateway is a gateway shape the driver can be handed in place of either
-// real one: the state it recorded, the trust it admits devices with, and the
-// surfaces it says it serves are all the driver asks a shape for.
 type stubGateway struct {
 	state       gatewaycore.State
 	trust       *devicecore.Trust
@@ -40,9 +35,6 @@ func (gateway stubGateway) Surfaces() ([]Surface, error) {
 	return gateway.surfaces, gateway.surfacesErr
 }
 
-// stubNode is the surface device trust protects. Nothing here asks it much;
-// opening a trust needs it to exist and to say what it serves, which is all it
-// does.
 type stubNode struct{}
 
 func (stubNode) ServeNode(string, http.ResponseWriter, *http.Request) {}
@@ -80,8 +72,6 @@ func openStubGateway(t *testing.T, root, address string) stubGateway {
 	return stubGateway{state: state, trust: trust}
 }
 
-// freeAddress is an address nothing is listening on, so the driver can bind it
-// itself the way it binds the one a deployment recorded.
 func freeAddress(t *testing.T) string {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -97,9 +87,6 @@ func freeAddress(t *testing.T) string {
 
 func discardLog(string, string, string, ...string) {}
 
-// Where a gateway says it serves is where the driver binds it, and answering
-// there is the shape's: the driver hands over a bound listener rather than
-// serving anything on it.
 func TestServeBindsTheAddressTheGatewayRecorded(t *testing.T) {
 	address := freeAddress(t)
 	gateway := openStubGateway(t, t.TempDir(), address)
@@ -125,8 +112,6 @@ func TestServeBindsTheAddressTheGatewayRecorded(t *testing.T) {
 	}
 }
 
-// Every surface a gateway declares is served at once, and the server is what
-// stops when one of them stops — not one surface at a time.
 func TestServeServesEverySurfaceUntilOneStops(t *testing.T) {
 	stopped := errors.New("the entrance closed")
 	var bound [2]bool
@@ -163,9 +148,6 @@ func TestServeRefusesAGatewayThatServesNothing(t *testing.T) {
 	}
 }
 
-// A shape says what it serves out of what it opened, so a shape that cannot
-// load its material has nothing to serve: the driver stops before answering
-// anything rather than half-serving what it was told.
 func TestServeStopsWhenAShapeCannotSayWhatItServes(t *testing.T) {
 	served := false
 	gateway := openStubGateway(t, t.TempDir(), freeAddress(t))
@@ -180,8 +162,6 @@ func TestServeStopsWhenAShapeCannotSayWhatItServes(t *testing.T) {
 	}
 }
 
-// An address the deployment already has something on is a gateway that cannot
-// start, and it fails there rather than serving somewhere else.
 func TestServeStopsWhenAnAddressIsAlreadyTaken(t *testing.T) {
 	taken, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -199,9 +179,6 @@ func TestServeStopsWhenAnAddressIsAlreadyTaken(t *testing.T) {
 	}
 }
 
-// A command line offers more than the two commands every gateway has, and what
-// to say about the rest is a shape's: the driver reports that it did not serve
-// the command, without opening anything or choosing an exit code for the shape.
 func TestRunLeavesWhatItDoesNotServeToTheShape(t *testing.T) {
 	for _, args := range [][]string{
 		nil,
@@ -225,8 +202,6 @@ func TestRunLeavesWhatItDoesNotServeToTheShape(t *testing.T) {
 	}
 }
 
-// A gateway that stopped serving is a gateway that failed, so the operator sees
-// the reason and an exit code that says so.
 func TestRunReportsAStoppedServerAsAFailure(t *testing.T) {
 	address := freeAddress(t)
 	var stderr bytes.Buffer
@@ -253,9 +228,6 @@ func TestRunReportsAGatewayThatCannotBeOpened(t *testing.T) {
 	}
 }
 
-// The device CLI is the same for every shape, so the driver runs it on the
-// gateway it opened: the invitations it hands out describe that gateway, not
-// whichever shape happens to be running.
 func TestRunRunsTheDeviceCLIOfTheGatewayItOpened(t *testing.T) {
 	root := t.TempDir()
 	open := func(string) (Gateway, error) { return openStubGateway(t, root, freeAddress(t)), nil }
