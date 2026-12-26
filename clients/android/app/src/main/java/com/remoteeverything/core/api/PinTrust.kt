@@ -11,15 +11,7 @@ import javax.net.ssl.SSLSocket
 import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509ExtendedTrustManager
 
-/**
- * How a gateway whose certificate nothing signed is trusted: by the pin its
- * invitation carried. The public key pin is the primary one — it survives a
- * renewal that keeps the key — and the certificate fingerprint is the fallback
- * for a gateway that generated its key and certificate together. Expiry and the
- * certificate covering the host still have to hold: a pin is not a licence.
- */
 class PinnedTrustManager(private val pin: ServerPin) : X509ExtendedTrustManager() {
-
     override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) =
         verify(chain, host = null)
 
@@ -61,11 +53,6 @@ class PinnedTrustManager(private val pin: ServerPin) : X509ExtendedTrustManager(
     }
 }
 
-/**
- * Whether a certificate speaks for a host: an exact match, or a wildcard that
- * covers exactly one label — never a suffix match, which is how `evil-example.com`
- * would pass for `example.com`.
- */
 internal fun coversHost(certificate: X509Certificate, host: String): Boolean {
     val wanted = host.trim().lowercase().removeSurrounding("[", "]")
     val address = if (wanted.contains(':') || wanted.matches(Regex("[0-9]+(\\.[0-9]+){3}"))) {
@@ -81,7 +68,6 @@ internal fun coversHost(certificate: X509Certificate, host: String): Boolean {
         val type = (name[0] as? Number)?.toInt() ?: continue
         val value = name[1]?.toString()?.trim()?.lowercase() ?: continue
         when (type) {
-            // 2 is dNSName, 7 is iPAddress; other kinds say nothing about a host.
             2 -> if (address == null && dnsNameMatches(value, wanted)) return true
             7 -> if (address != null && runCatching { java.net.InetAddress.getByName(value).address.contentEquals(address) }.getOrDefault(false)) return true
         }
@@ -89,11 +75,6 @@ internal fun coversHost(certificate: X509Certificate, host: String): Boolean {
     return false
 }
 
-/**
- * A name pattern against a host: a wildcard covers exactly one label, so
- * `*.example.com` speaks for `a.example.com` and never for `example.com` or
- * `a.b.example.com`; and a plain name is an exact match, never a suffix.
- */
 internal fun dnsNameMatches(pattern: String, host: String): Boolean {
     if (!pattern.startsWith("*.")) return pattern == host
     val suffix = pattern.removePrefix("*.")
@@ -101,7 +82,6 @@ internal fun dnsNameMatches(pattern: String, host: String): Boolean {
     return !host.removeSuffix("." + suffix).contains('.')
 }
 
-/** The trust the platform itself has: what a gateway signed by an authority is verified with. */
 fun systemTrustManager(): X509ExtendedTrustManager {
     val factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
     factory.init(null as KeyStore?)

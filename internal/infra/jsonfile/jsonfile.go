@@ -1,7 +1,3 @@
-// Package jsonfile reads and writes a state file that holds exactly one JSON
-// document. Reads reject unknown fields and trailing content, so a state file
-// cannot quietly grow a field the running code does not understand; writes
-// replace the file atomically, so a reader never sees a partial document.
 package jsonfile
 
 import (

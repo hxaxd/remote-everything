@@ -22,7 +22,7 @@
 
 ### 本地命令
 
-整仓校验：
+首次校验前，在 [客户端测试目录](clients/behavior/README.md) 运行 `npm ci` 和 `npx playwright install chromium webkit`。回到仓库根目录运行整仓校验。
 
 ```powershell
 ./scripts/release-local.ps1 -Mode Validate
@@ -52,7 +52,7 @@ Deploy notes for your own machine live in local `AGENTS.local.md`. Agent-oriente
 
 ### Local commands
 
-Full-repo check:
+In [clients/behavior](clients/behavior/README.md), run `npm ci` and `npx playwright install chromium webkit` once. Run the full check from the repository root.
 
 ```powershell
 ./scripts/release-local.ps1 -Mode Validate

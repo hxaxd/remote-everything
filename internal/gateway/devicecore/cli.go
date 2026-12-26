@@ -53,9 +53,6 @@ func (service *Trust) runDeviceCLI(args []string, output io.Writer) error {
 		if len(args) != 2 {
 			return errors.New("invalid device approve arguments")
 		}
-		// A gateway whose invitation is the approval has nothing waiting: the
-		// operator who handed that invitation over admitted the device with it, and
-		// saying so is better than reporting a device that is not there.
 		if service.approveOnRedemption {
 			return errors.New("this gateway admits the device its invitation was handed to, so there is nothing to approve")
 		}
@@ -77,18 +74,10 @@ func (service *Trust) runDeviceCLI(args []string, output io.Writer) error {
 	}
 }
 
-// resolveNode finds the node an operator named. How a node is named — by the name
-// it was given or by its id, because a name is what an operator types and a node id
-// is 64 hex characters nobody reads out loud — is one rule with one home, and this
-// is this gateway's nodes asked by it.
 func (service *Trust) resolveNode(value string) (gatewaycore.Node, error) {
 	return gatewaycore.ResolveNode(service.node.Nodes(), value)
 }
 
-// inviteCLI hands out an invitation to one node. The device name is the name the
-// device will be recorded under, and the node is what the invitation opens: an
-// invitation is for one machine, and redeeming it is what grants that device
-// access to it.
 func (service *Trust) inviteCLI(parts []string, output io.Writer) error {
 	flags := flag.NewFlagSet("device invite", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
@@ -110,9 +99,6 @@ func (service *Trust) inviteCLI(parts []string, output io.Writer) error {
 	return service.issueInvitation(ttl, node, *name, *qrFile, output)
 }
 
-// renewCLI hands out an invitation that replaces an approved device's credential.
-// It is for the same device and the same nodes, so the node it names is one the
-// device already holds.
 func (service *Trust) renewCLI(parts []string, output io.Writer) error {
 	flags := flag.NewFlagSet("device renew", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)

@@ -49,10 +49,7 @@ func (node *Node) startApp(id string) wire.Action {
 	if err := os.WriteFile(node.enabledPath(id), []byte("enabled\n"), 0o600); err != nil {
 		return wire.Action{OK: false, Action: "start", ComputerConnected: true, Code: "state_update_failed"}
 	}
-	// Give the supervisor (2s poll cycle) a window to notice the enabled flag and
-	// either relaunch the process or confirm the port is already open, so the
-	// response reflects a starting/ready state instead of always stopped.
-	time.Sleep(800 * time.Millisecond)
+	node.appChanges <- appChange{id: id, enabled: true}
 	return node.stateResponse(app, "start")
 }
 
@@ -73,6 +70,7 @@ func (node *Node) stopApp(id string) wire.Action {
 			node.log("app %s stop command failed: %v", id, stopErr)
 		}
 	}
+	node.appChanges <- appChange{id: id, enabled: false}
 	for attempt := 0; attempt < 20 && probeOpen(probeAddress(app)); attempt++ {
 		time.Sleep(200 * time.Millisecond)
 	}

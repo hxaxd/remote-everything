@@ -22,7 +22,6 @@ import java.security.cert.X509Certificate
 import java.util.Date
 
 class PinTrustTest {
-
     private fun generateCert(
         keyPair: KeyPair,
         validityOffsetStart: Long = -60_000,
@@ -95,11 +94,9 @@ class PinTrustTest {
         val spkiPin = Digest.publicKeyPin(cert)
         val certFp = Digest.fingerprint(cert)
 
-        // Matching public key pin
         val trustManagerBySpki = PinnedTrustManager(ServerPin(publicKeyPin = spkiPin, certFingerprint = "00".repeat(32)))
         trustManagerBySpki.checkServerTrusted(arrayOf(cert), "ECDHE_ECDSA")
 
-        // Matching fingerprint
         val trustManagerByFp = PinnedTrustManager(ServerPin(publicKeyPin = "wrongPin=".padEnd(44, 'A'), certFingerprint = certFp))
         trustManagerByFp.checkServerTrusted(arrayOf(cert), "ECDHE_ECDSA")
     }
@@ -113,17 +110,14 @@ class PinTrustTest {
         val pin = ServerPin(publicKeyPin = Digest.publicKeyPin(validCert), certFingerprint = Digest.fingerprint(validCert))
         val trustManager = PinnedTrustManager(pin)
 
-        // Empty chain
         assertThrows(CertificateException::class.java) {
             trustManager.checkServerTrusted(emptyArray(), "ECDHE_ECDSA")
         }
 
-        // Expired cert
         assertThrows(CertificateException::class.java) {
             trustManager.checkServerTrusted(arrayOf(expiredCert), "ECDHE_ECDSA")
         }
 
-        // Mismatched pin
         val mismatchPin = ServerPin(publicKeyPin = "wrongPin=".padEnd(44, 'A'), certFingerprint = "ff".repeat(32))
         val mismatchTrustManager = PinnedTrustManager(mismatchPin)
         assertThrows(CertificateException::class.java) {

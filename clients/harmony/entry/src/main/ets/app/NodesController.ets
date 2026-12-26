@@ -1,5 +1,3 @@
-// Node list management, origin probing, merging and caching.
-
 import { GatewayPath, Identity, Node, NodeStatus, sameIdentity } from '../core/model/Models';
 import { NodeRow } from './State';
 import { SettingsStore } from '../core/store/SettingsStore';
@@ -13,7 +11,6 @@ import { Cadence } from '../core/model/Cadence';
 import { NodeSummary } from '../core/api/Dto';
 import { LINK_ATTEMPTS_KEPT, LinkAttempt, LinkFailure, LinkTrouble, classifyFailure } from '../core/diag/LinkReport';
 
-/** How long a refresh stays visible at minimum, so its spinner is one a person saw. */
 const MIN_REFRESH_MS: number = 600;
 
 @ObservedV2
@@ -31,16 +28,10 @@ export class NodesController {
   private refreshQueued: boolean = false;
   private readonly epochs: Map<string, number> = new Map<string, number>();
 
-  /**
-   * Per gateway, why it is not answering now. A gateway that answers has no entry
-   * here, which is what the screen keys the copy button off.
-   */
   @Trace trouble: Map<string, LinkTrouble> = new Map<string, LinkTrouble>();
 
-  /** Per gateway, when it last answered — what "last answer" means in a report. */
   private lastAnswerAt: Map<string, number> = new Map<string, number>();
 
-  /** Per gateway, the last few failed probes, newest first. */
   private failedProbes: Map<string, LinkAttempt[]> = new Map<string, LinkAttempt[]>();
 
   constructor(
@@ -68,12 +59,6 @@ export class NodesController {
     return this.store.readIdentities();
   }
 
-  /**
-   * The whole list, rebuilt from what every gateway answers. A gateway that does not
-   * answer does not empty the screen: its nodes stay, marked as not probed. A forced
-   * refresh asked for while one is already in flight — the network just changed — is
-   * queued and runs the moment the one in flight settles.
-   */
   async refreshNodes(force: boolean = false): Promise<void> {
     if (this.refreshing) {
       if (force) {
@@ -153,22 +138,12 @@ export class NodesController {
     }
   }
 
-  /**
-   * A gateway that answered is not in trouble. The moment is kept even though no
-   * screen shows it, because "last answer" in a report is what tells a reader
-   * whether a failure is new or has been going on.
-   */
   private answered(origin: string): void {
     this.lastAnswerAt.set(origin, Date.now());
     this.failedProbes.delete(origin);
     this.clearTrouble(origin);
   }
 
-  /**
-   * A gateway that did not answer. The failure is kept, not just its count: the
-   * kind is what a screen and a report say, and `since` is what makes a blip and a
-   * state of affairs different things.
-   */
   private failed(origin: string, failure: LinkFailure): void {
     const now: number = Date.now();
     const found: LinkAttempt[] | undefined = this.failedProbes.get(origin);
@@ -194,19 +169,16 @@ export class NodesController {
     this.trouble = next;
   }
 
-  /** The last few failed probes for one gateway, newest first. */
   attemptsFor(origin: string): LinkAttempt[] {
     const log: LinkAttempt[] | undefined = this.failedProbes.get(origin);
     return log === undefined ? [] : log.slice();
   }
 
-  /** When this gateway last answered, as far as this run of the app remembers. */
   lastAnswerFor(origin: string): number | null {
     const at: number | undefined = this.lastAnswerAt.get(origin);
     return at === undefined ? null : at;
   }
 
-  /** Forgetting a connection forgets what was remembered about its link. */
   drop(origin: string): void {
     this.epochs.set(origin, (this.epochs.get(origin) ?? 0) + 1);
     this.lastAnswerAt.delete(origin);
@@ -237,12 +209,9 @@ export class NodesController {
       const chosen: GatewayPath = node.paths[0];
       return chosen.isPrivate ? NodeStatus.OnlineLan : NodeStatus.OnlineTunnel;
     }
-    // Never "unknown": a node with no reachable path is offline, the same word
-    // the other clients use from the first look.
     return NodeStatus.Offline;
   }
 
-  /** The selector this controller decides routes with, for the catalog's own falls. */
   selectorForCatalog(): PathSelector {
     return this.selector;
   }

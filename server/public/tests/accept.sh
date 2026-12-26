@@ -1,44 +1,5 @@
 #!/usr/bin/env bash
-# The public shape, deployed: one host running two nodes, the gateway, frps, two
-# frpc agents and the 443 entrance, driven end to end by curl and openssl.
-#
-# This is the shape no Go test reaches. The 443 entrance is the only thing that
-# verifies a device certificate and tells the gateway which device a request came
-# from, so what the shared behaviour suite assumes about it — that a verified
-# certificate, and nothing a client says, is what speaks for a device — is checked
-# here against the deployment's real components rather than a stand-in for them.
-# Two nodes are deployed rather than one because that is what the protocol is
-# about: a request names the node it is for, and a device reaches the ones it was
-# granted. Two tunnels through one frps and one gateway, with one node taken down
-# while the other keeps answering, is the only way to see that from outside.
-#
-#   device ──https──▶ entrance ──┬─ /__remote_everything_pair ──▶ gateway pairing
-#                                ├─ /~!frp ──────────────────▶ frps ◀── frpc ──▶ node
-#                                └─ everything else ─────────▶ gateway status
-#
-# The applications themselves are not served on the gateway's own host: each one is
-# served on a host of its own under it — `<application>.<node prefix>.<domain>` —
-# so that a browser keeps one application's storage apart from another's. The
-# entrance issues one certificate per application host, on demand, and asks the
-# gateway before it issues one; the tests below load an application from that host
-# and from nowhere else.
-#
-# Usage, with the release binaries of this repository plus FRP v0.70.0 and Caddy
-# v2.11.4 — the versions a deployment pins — in one directory:
-#
-#   sudo bash server/public/tests/accept.sh MATERIAL_DIRECTORY
-#
-# The materials directory must hold `node` (the Linux node), `gateway`, `frps`,
-# `frpc` and `caddy`. Everything this runs lives in a temporary directory and is
-# removed afterwards, including the trust anchors the entrance installs for its
-# own certificate: a host with no public name cannot pass an ACME challenge, so
-# the rendered Caddyfile issues from Caddy's own authority for the length of one
-# run, and that authority is installed and uninstalled with it.
-#
-# What the deployment renders is the deployment's own templates, unchanged: there
-# is one frps, one Caddyfile, and one frpc per node. The 443 entrance's
-# configuration names nothing about a node at all, which is why adding one does
-# not touch it.
+# Use an isolated host. This suite installs and removes a local CA and runs the public entrance with two nodes.
 set -euo pipefail
 
 materials=${1:?usage: accept.sh MATERIAL_DIRECTORY}
@@ -51,19 +12,12 @@ ca_alias=remote-everything-accept
 work=$(mktemp -d /tmp/accept-public-XXXXXX)
 declare -a pids=()
 before_store=$(ls "$ca_store" 2>/dev/null | sort || true)
-# The two machines this deployment serves, and the names their operator gave them.
-# They are two node processes on one host rather than two hosts, so each listens on
-# an address of its own: a deployment gives each machine its own, and two nodes that
-# shared one would answer for each other.
 node_names=(Workshop Attic)
 node_hosts=(127.0.0.1 127.0.0.2)
 node_ids=()
 node_listens=()
 tunnel_ports=()
 node_pids=()
-# The applications each machine runs. The first machine runs two, which is the pair
-# the origins are told apart by; the same application runs on both, so that two
-# nodes running one application are two origins as well.
 node_apps=("editor gallery" "editor")
 
 [[ $(id -u) == 0 ]] || { echo "the entrance answers on 443, so this must run as root" >&2; exit 1; }
@@ -99,9 +53,6 @@ wait_for() {
 }
 listening() { ss -ltn "sport = :$1" | grep -q LISTEN; }
 answering() { [[ $(curl -sS -o /dev/null -w '%{http_code}' --max-time 2 "https://$public_host/" 2>/dev/null) == 401 ]]; }
-# A node's own control endpoint, reached the way the gateway reaches it: through
-# the tunnel that node's agent holds open, with that node's own token. Which token
-# is accepted is what makes the gateway's view of a node real rather than assumed.
 tunnel_answers() { # tunnel_answers BUNDLE_DIRECTORY TUNNEL_PORT
   local token
   token=$(cat "$1/control-token")
@@ -116,9 +67,6 @@ code_with() { # code_with METHOD CERT KEY URL [HEADER]
   [[ -n "$header" ]] && args+=(-H "$header")
   curl "${args[@]}" "$url" 2>/dev/null || true
 }
-# header_of is one header of the answer the last code_with read, lowercased and
-# stripped of everything that is not the header: what an answer says in its status
-# line is asserted on the status, and what it says in a header is asserted here.
 header_of() { # header_of NAME
   python3 -c "
 import sys
@@ -129,9 +77,6 @@ for line in open('$work/headers', encoding='utf-8', errors='replace'):
         break
 " "$1"
 }
-# fetch_application asks for one path of one application, at the host the application
-# is served on and through the entrance that has a certificate for it: the host does
-# not resolve here, so the address the entrance answers on is given instead.
 fetch_application() { # fetch_application APP_HOST CERT KEY [PATH] [COOKIE]
   local host=$1 certificate=$2 key=$3 path=${4:-/} cookie=${5:-}
   local -a args=(--silent --show-error --max-time 10 -o "$work/body" -w '%{http_code}' -D "$work/headers" \
@@ -139,16 +84,12 @@ fetch_application() { # fetch_application APP_HOST CERT KEY [PATH] [COOKIE]
   [[ -n "$cookie" ]] && args+=(--cookie "$cookie")
   curl "${args[@]}" "https://$host$path" 2>/dev/null || true
 }
-# open_application asks the gateway to open one application of one node, the way a
-# client does, and prints the origin the application is to be loaded from.
 open_application() { # open_application NODE_ID APP_ID
   local status
   status=$(code_with GET "$work/device.crt.pem" "$work/device.key.pem" "https://$public_host/__remote_everything/open/$2" "$(for_node "$1")")
   [[ "$status" == 302 ]] || fail "opening $2 answered $status: $(cat "$work/body")"
   header_of Location
 }
-# What the deployment answers for one node: the header is the whole of how a
-# request says which machine it is for.
 for_node() { echo "X-Remote-Everything-Node: $1"; }
 free_port() { python3 -c "import socket; s=socket.socket(); s.bind(('127.0.0.1', 0)); print(s.getsockname()[1]); s.close()"; }
 
@@ -174,9 +115,6 @@ done
 [[ "${node_ids[0]}" != "${node_ids[1]}" ]] || fail "both nodes carry one identity"
 
 step "each machine records the applications it runs"
-# An application is the node's own: what it runs, and the loopback address it
-# answers on. Each one answers on a port of its own because each one is served at an
-# origin of its own — what is asserted here is the origin, and what is served there.
 declare -A app_ports=() app_markers=()
 for index in 0 1; do
   for app in ${node_apps[$index]}; do
@@ -187,9 +125,7 @@ for index in 0 1; do
     directory="$work/apps/$index/$app"
     mkdir -p "$directory"
     printf '%s\n' "${app_markers[$key]}" >"$directory/index.html"
-    # The applications here answer from servers this script runs, so the program the
-    # node would start them with is one that does nothing: the node serves what
-    # answers on the port, and what answers there is held for the length of the run.
+    # The fixture servers live outside the node process for the duration of the test.
     cat >"$work/app-$index-$app.json" <<EOF
 {"id": "$app", "name": "$app", "description": "", "icon": "A", "accent": "#2563eb",
  "launch_fragment": "", "proxy_url": "http://127.0.0.1:$port", "command": "/bin/true",
@@ -227,11 +163,7 @@ for index in 0 1; do
   echo "node ${node_names[$index]} is reached on 127.0.0.1:${tunnel_ports[$index]}"
 done
 [[ "${tunnel_ports[0]}" != "${tunnel_ports[1]}" ]] || fail "both nodes were given one tunnel port"
-# Each node holds the token its own bundle carried, and not the other's: a machine
-# that leaks what it was given does not hand over the machines beside it.
 [[ "$(cat "$work/bootstrap-0/control-token")" != "$(cat "$work/bootstrap-1/control-token")" ]] || fail "two nodes share one control token"
-# What the gateway recorded is what the CLI reports: an operator adds devices to
-# the nodes it lists.
 "$work/bin/gateway" node list --state "$work/state/gateway" | python3 -c "
 import json, sys
 listed = json.load(sys.stdin)
@@ -275,11 +207,6 @@ cat >"$work/caddy-input.json" <<EOF
 EOF
 mkdir -p "$work/caddy-data" "$work/caddy-config"
 python3 "$render" caddy --input "$work/caddy-input.json" --output "$work/Caddyfile"
-# The rendered entrance validates client certificates against the device and tunnel
-# authorities, routes the tunnel by path and issuer, and covers the device
-# fingerprint header. All of that stays exactly as a deployment has it; only where
-# it gets its own certificate differs, because no ACME challenge can be answered
-# for a host that is not on the internet.
 python3 - "$work/Caddyfile" <<'PY'
 import sys
 path = sys.argv[1]
@@ -303,8 +230,6 @@ for index in 0 1; do
   pids+=($!)
   node_pids+=($!)
 done
-# What each application answers with, held for the length of the run: the node
-# proxies to the port its registry names, and something has to answer there.
 for index in 0 1; do
   for app in ${node_apps[$index]}; do
     key="$index/$app"
@@ -322,17 +247,11 @@ update-ca-certificates >/dev/null 2>&1
 echo "an unauthenticated request is answered with $(code_with GET "" "" "https://$public_host/__remote_everything/apps")"
 
 step "a client is counted as itself, not as the entrance in front of the gateway"
-# The gateway sees every device arrive from the entrance, which is why what it
-# counts a request against has to be the client that entrance named: counting the
-# peer would put every device in the deployment in one bucket. The pairing endpoint
-# is the one a client can reach without a credential, so it is asked from two real
-# sources: 127.0.0.2 spends the per-client limit, and 127.0.0.3 keeps its own.
+# Distinct clients behind the same entrance must have independent rate limits.
 attempt() { # attempt SOURCE -> status of one pairing attempt from that source
   curl -sS -o /dev/null -w '%{http_code}' --max-time 10 --interface "$1" -X POST     -H "Authorization: Invitation $bogus_invitation" -H 'Content-Type: application/json'     --data "$pair_body" "https://$public_host/__remote_everything_pair" 2>/dev/null || true
 }
 bogus_invitation=$(python3 -c "print('z' * 43)")
-# The password is never checked, the invitation above is bogus, but a literal one
-# here reads as a committed credential, so it is generated.
 bogus_password=$(python3 -c "import secrets; print(secrets.token_hex(16))")
 pair_body=$(python3 -c "import json, sys; print(json.dumps({'device_name': 'Limits', 'credential_password': sys.argv[1]}))" "$bogus_password")
 exhausted=""
@@ -353,8 +272,6 @@ done
 for index in 0 1; do
   wait_for "node ${node_names[$index]}'s tunnel listener" listening "${tunnel_ports[$index]}"
   wait_for "node ${node_names[$index]} to answer through the tunnel" tunnel_answers "$work/bootstrap-$index" "${tunnel_ports[$index]}"
-  # The other node's port is not this node: both tunnels go through one frps, and
-  # each one only accepts the token its own bundle carried.
   other=$((1-index))
   token=$(cat "$work/bootstrap-$index/control-token")
   [[ $(curl -sS -o /dev/null -w '%{http_code}' --max-time 2 -H "Authorization: Bearer $token" \
@@ -462,11 +379,7 @@ json 'value["ok"] and value["computer_connected"]' 'the granted node did not ans
 echo "the granted node answers, and only the granted one is listed"
 
 step "the entrance asks the gateway before it issues a certificate"
-# An application host has no certificate until the first request for it, and the
-# entrance asks the gateway first — on the address it forwards everything else to,
-# in its own name, and without a credential of its own. A gateway that answered a
-# host it does not serve would have the entrance issue certificates for names that
-# reach nothing.
+# The first request for a new host triggers certificate authorization.
 ask="http://127.0.0.1:$status_port/__remote_everything_tls_ask"
 ask_status() { # ask_status DOMAIN
   curl -sS -o /dev/null -w '%{http_code}' --max-time 5 "$ask?domain=$1" 2>/dev/null || true
@@ -481,11 +394,6 @@ step "each application is served at an origin of its own"
 editors_workshop="editor.${node_ids[0]:0:8}.$public_host"
 gallery_workshop="gallery.${node_ids[0]:0:8}.$public_host"
 editor_attic="editor.${node_ids[1]:0:8}.$public_host"
-# Opening an application is answered with an absolute origin of that application's
-# own, and with the same one every time it is opened: what a browser keeps for an
-# application lives under its origin, so an application whose origin moved would
-# come back empty. Two applications of one node, and one application of two nodes,
-# are three origins.
 [[ "$(open_application "${node_ids[0]}" editor)" == "https://$editors_workshop/" ]] || fail "the first application is not served at an origin of its own"
 [[ "$(open_application "${node_ids[0]}" gallery)" == "https://$gallery_workshop/" ]] || fail "the second application is not served at an origin of its own"
 [[ "$(open_application "${node_ids[1]}" editor)" == "https://$editor_attic/" ]] || fail "a node's application is not served under that node's prefix"
@@ -494,9 +402,6 @@ editor_attic="editor.${node_ids[1]:0:8}.$public_host"
 echo "opened at $editors_workshop, $gallery_workshop and $editor_attic"
 
 step "each application answers at its own origin"
-# What each application is started from is the gateway's control surface, the way a
-# client starts one; what each is then served from is its own origin, over the
-# certificate the entrance issued for that host on demand.
 for index in 0 1; do
   for app in ${node_apps[$index]}; do
     status=$(code_with POST "$work/device.crt.pem" "$work/device.key.pem" "https://$public_host/__remote_everything/apps/$app/start" "$(for_node "${node_ids[$index]}")")
@@ -511,15 +416,11 @@ for asked in "$editors_workshop:0:editor" "$gallery_workshop:0:gallery" "$editor
   grep -qF "${app_markers[$index/$app]}" "$work/body" || fail "$host did not serve $app of ${node_names[$index]}"
 done
 echo "every application answers at its own origin"
-# Which application a browser is looking at is said by the origin it is on and by
-# nothing else: a client that claims one in the cookie the gateway uses internally
-# is still served the application its origin names.
+# The application origin must override any routing cookie supplied by the browser.
 status=$(fetch_application "$editors_workshop" "$work/device.crt.pem" "$work/device.key.pem" "/" "RemoteEverythingApp=gallery")
 [[ "$status" == 200 ]] || fail "a forged application cookie was answered with $status"
 grep -qF "${app_markers[0/editor]}" "$work/body" || fail "a client did not get the application its origin names"
 grep -qF "${app_markers[0/gallery]}" "$work/body" && fail "a client chose which application it is served"
-# An application's origin serves that application and nothing else: the protocol's
-# own paths are not part of it, and neither is the gateway's own host.
 [[ $(fetch_application "$editors_workshop" "$work/device.crt.pem" "$work/device.key.pem" "/__remote_everything/nodes") == 404 ]] \
   || fail "an application origin answered a protocol path"
 json 'value["code"] == "not_found"' 'the protocol paths must not exist on an application origin' <"$work/body"
@@ -539,10 +440,6 @@ json 'value["computer_connected"]' 'the node that stayed up stopped answering' <
 echo "each node answers for itself: one tunnel down leaves the other reachable"
 
 step "the entrance is the only thing that speaks for a client"
-# A device that could name itself would be a device that could be anyone. What
-# prevents that is the entrance overwriting the fingerprint header with the one it
-# verified, so a client's own claim never arrives: this request claims a device
-# that does not exist and is served as the device its certificate belongs to.
 status=$(code_with GET "$work/device.crt.pem" "$work/device.key.pem" "https://$public_host/__remote_everything/apps" \
   "X-Remote-Everything-Client-Fingerprint: $(printf 'ab%.0s' {1..32})")
 [[ "$status" == 401 ]] || fail "a claimed fingerprint was believed: $status"

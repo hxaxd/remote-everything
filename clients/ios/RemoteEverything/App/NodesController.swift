@@ -1,8 +1,8 @@
+import Combine
 import Foundation
 
 @MainActor
 final class NodesController: ObservableObject {
-
     @Published private(set) var identities: [Identity] = []
     @Published private(set) var nodes: [Node] = []
     @Published private(set) var stagedSetups: [StagedSetup] = []
@@ -35,7 +35,6 @@ final class NodesController: ObservableObject {
         self.network = network
     }
 
-    /// Reconciles identities and staged setups against the secure vault and disk.
     func reconcile(pairing: PairingCoordinator) -> (kept: [Identity], lost: [String]) {
         let (resumable, dropped) = pairing.reconcileStages()
         let liveIdentities = store.loadIdentities()
@@ -62,7 +61,6 @@ final class NodesController: ObservableObject {
         return (kept, lost)
     }
 
-    /// Asks every gateway what it serves, in parallel, and rebuilds the merged list.
     func refreshNodes() async {
         guard !isRefreshing else { refreshQueued = true; return }
         let started = ContinuousClock.now
@@ -135,9 +133,6 @@ final class NodesController: ObservableObject {
         nodes = NodeMerge.merge(answers)
         refreshPendingRows()
 
-        // A refresh that answers in milliseconds still shows one complete piece
-        // of feedback. The other clients hold theirs for about the same time;
-        // an iOS spinner that comes and goes in one frame reads as nothing.
         let elapsed = ContinuousClock.now - started
         if elapsed < .milliseconds(600) {
             try? await Task.sleep(for: .milliseconds(600) - elapsed)
@@ -145,9 +140,6 @@ final class NodesController: ObservableObject {
     }
 
     func status(of node: Node) -> NodeStatus {
-        // Only a stage whose pending window is still open says "waiting for
-        // approval"; an expired one is dropped by the approval poll and is not
-        // a pending row in the meantime.
         if stagedSetups.contains(where: { $0.nodeID == node.id && !$0.isExpired }) { return .pendingApproval }
         if let chosen = pathSelector.preferred(node: node, networkKey: network.key) {
             return chosen.isPrivate ? .onlineLan : .onlineTunnel
@@ -168,8 +160,6 @@ final class NodesController: ObservableObject {
         nodes.filter { node in node.paths.contains { $0.origin == identity.origin } }.count
     }
 
-    /// The path a request for this node would take right now — the one the row
-    /// names, and the one the screen's own hint names.
     func preferredPath(for node: Node) -> Path? {
         pathSelector.preferred(node: node, networkKey: network.key)
     }
@@ -287,10 +277,6 @@ final class NodesController: ObservableObject {
         nodes[index] = node
     }
 
-    /// A stage whose pending window has closed is not a pending row any more:
-    /// it leaves the list here and leaves `stagedSetups` when the approval poll
-    /// runs into it (`resumeStagedSetups` discards it with a notice) — an
-    /// expired invitation is not a node worth waiting on.
     private func refreshPendingRows() {
         let waiting = stagedSetups.filter { !$0.isExpired }
         let known = Set(nodes.map(\.id))

@@ -426,7 +426,15 @@
         emptyState('电脑暂时离线', '请确认电脑已开机，并已启动远程服务。', true); return;
       }
       if (!Array.isArray(data.apps)) throw new Error('无法读取应用列表，请重试。');
-      state.apps = data.apps.map(app => state.actions.has(`${nodeId}/${app.id}`) ? state.apps.find(old => old.id === app.id) || app : app); state.catalogReady = true; setConnection('已连接', 'good'); renderApps();
+      const previous = new Map(state.apps.map(app => [app.id, app]));
+      state.apps = data.apps.map(app => {
+        const key = `${nodeId}/${app.id}`;
+        const old = previous.get(app.id);
+        if (state.actions.has(key) && old) return old;
+        if (old?.code !== app.code) state.errors.delete(key);
+        return app;
+      });
+      state.catalogReady = true; setConnection('已连接', 'good'); renderApps();
       $('last-updated').textContent = `更新于 ${new Date().toLocaleTimeString('zh-CN', {hour:'2-digit', minute:'2-digit'})}`;
     } catch (error) {
       if (current() && error.name !== 'AbortError') {
@@ -449,21 +457,30 @@
     if (!apps.length) emptyState(query ? '没有找到应用' : '这台电脑还没有应用', query ? '试试其他名称，或清空搜索。' : '在电脑上添加应用后，它们会出现在这里。');
     for (const app of apps) {
       const key = `${state.nodeId}/${app.id}`;
-      const pending = state.actions.has(key) || ['starting','stopping'].includes(app.code);
+      const pending = state.actions.has(key);
       const [label, tone] = appStatus(app);
       const canOpen = ['ready','starting'].includes(app.code);
       const row = document.createElement('article'); row.className = 'app-row'; row.setAttribute('aria-label', app.name);
       row.innerHTML = `<div class="app-identity"><span class="app-avatar" aria-hidden="true">${escapeHTML(app.icon || app.name?.slice(0,2) || 'APP')}</span><div class="app-copy"><${canOpen ? 'button' : 'span'} class="app-name">${escapeHTML(app.name || app.id)}</${canOpen ? 'button' : 'span'}><p class="app-description">${escapeHTML(app.description || app.id)}</p></div></div><span class="status" data-tone="${tone}">${label}</span><div class="app-actions"></div>`;
       if (/^#[a-fA-F0-9]{6}$/.test(app.accent)) { row.querySelector('.app-avatar').style.background = `color-mix(in srgb, ${app.accent} 12%, var(--canvas))`; row.querySelector('.app-avatar').style.color = 'var(--text)'; }
       const actions = row.querySelector('.app-actions');
-      const addButton = (text, cls, action, handler) => {
-        const button = document.createElement('button'); button.className = `button ${cls}`; button.innerHTML = text; button.disabled = action === 'open' ? state.actions.has(key) || app.code === 'stopping' : pending; button.dataset.focus = `${app.id}/${action}`; button.setAttribute('aria-label', `${action === 'open' ? '打开' : action === 'stop' ? '停止' : '启动'} ${app.name}`); button.addEventListener('click', handler); actions.appendChild(button);
+      const addButton = (text, cls, action) => {
+        const button = document.createElement('button');
+        button.className = `button ${cls}`;
+        button.disabled = pending;
+        button.dataset.focus = `${app.id}/${action}`;
+        button.setAttribute('aria-label', `${text} ${app.name}`);
+        if (action === 'open') button.innerHTML = `打开 ${icon('external')}`;
+        else button.textContent = pending ? '处理中…' : text;
+        button.addEventListener('click', () => action === 'open' ? openApp(app) : changeApp(app, action));
+        actions.appendChild(button);
       };
-      if (canOpen) addButton(`打开 ${icon('external')}`, 'secondary', 'open', () => openApp(app));
-      const action = app.running || app.code === 'ready' ? 'stop' : 'start';
-      addButton(pending ? '处理中…' : action === 'stop' ? '停止' : '启动', canOpen ? 'quiet stop-button' : 'secondary', action, () => changeApp(app, action));
+      if (app.code === 'ready') addButton('打开', 'secondary', 'open');
+      if (app.code === 'starting' && !pending) addButton('立即重试', 'secondary', 'start');
+      if (app.code === 'stopped') addButton('启动', 'secondary', 'start');
+      else addButton('停止', canOpen ? 'quiet stop-button' : 'secondary', 'stop');
       const title = row.querySelector('button.app-name');
-      if (title) { title.dataset.focus = `${app.id}/title`; title.disabled = state.actions.has(key); title.addEventListener('click', () => openApp(app)); }
+      if (title) { title.dataset.focus = `${app.id}/title`; title.disabled = pending; title.addEventListener('click', () => openApp(app)); }
       if (state.errors.has(key)) { const error = document.createElement('p'); error.className = 'app-inline-error'; error.setAttribute('role', 'alert'); error.textContent = state.errors.get(key); row.appendChild(error); }
       list.appendChild(row);
     }
@@ -472,7 +489,6 @@
   async function changeApp(app, action) {
     const nodeId = state.nodeId; const epoch = state.epoch; const key = `${nodeId}/${app.id}`;
     if (state.actions.has(key)) return;
-    if (state.nodeId !== nodeId || state.epoch !== epoch) return;
     state.actions.add(key); state.errors.delete(key); renderApps();
     try {
       let answer;
@@ -490,6 +506,7 @@
   }
   async function pollApp(app, nodeId, epoch, target, answer) {
     const deadline = performance.now() + 60000;
+    const timeout = target === 'ready' ? '应用尚未就绪，可以立即重试或停止。' : '应用尚未停止，请重试。';
     let delay = 1000;
     while (state.epoch === epoch && state.nodeId === nodeId) {
       if (answer) {
@@ -500,11 +517,11 @@
         if (!['ready','starting','stopping','stopped'].includes(answer.code)) throw new Error(messageFor(answer.code));
       }
       const remaining = deadline - performance.now();
-      if (remaining <= 0) throw new Error('操作仍未完成，请刷新状态后重试。');
+      if (remaining <= 0) throw new Error(timeout);
       await new Promise(resolve => setTimeout(resolve,Math.min(delay,remaining)));
       if (state.epoch !== epoch || state.nodeId !== nodeId) throw staleError();
       const budget = deadline - performance.now();
-      if (budget <= 0) throw new Error('操作仍未完成，请刷新状态后重试。');
+      if (budget <= 0) throw new Error(timeout);
       try { answer = await request(`/__remote_everything/apps/${encodeURIComponent(app.id)}/status`, {nodeId,timeoutMs:Math.min(10000,budget)}); }
       catch (error) { if (error.name === 'AbortError' || error.code) throw error; answer = null; }
       delay = Math.min(5000,delay * 1.5);

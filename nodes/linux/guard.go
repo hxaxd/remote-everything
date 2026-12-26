@@ -13,9 +13,7 @@ import (
 	"time"
 )
 
-// runGuard owns one application's process group independently of the node.
-// The application and its descendants inherit this group, so losing the node
-// or the application's direct process ends every process left in the group.
+// The guard outlives the parent so it can reap descendants left in the application's process group.
 func runGuard(parts []string) error {
 	separator := -1
 	for index, part := range parts {

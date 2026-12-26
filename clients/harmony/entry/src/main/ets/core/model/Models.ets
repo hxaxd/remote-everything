@@ -1,7 +1,3 @@
-// The data structures every layer shares, with the field names all three clients use. This package depends on nothing: it is the vocabulary the rest of
-// core and the app layer speak, so that a type used by two of them is defined once
-// and not twice.
-
 export enum AppState {
   Ready = 'ready',
   Starting = 'starting',
@@ -9,7 +5,6 @@ export enum AppState {
   Stopped = 'stopped'
 }
 
-/** The node row state machine of ui-contract §2/S1. `Unknown` is the initial transient. */
 export enum NodeStatus {
   Unknown = 'unknown',
   OnlineLan = 'onlineLan',
@@ -30,7 +25,6 @@ export enum Language {
   English = 'en'
 }
 
-/** The two halves of a self-signed gateway's identity, remembered from its invitation. */
 export class ServerPin {
   readonly certFingerprint: string;
   readonly publicKeyPin: string;
@@ -41,15 +35,6 @@ export class ServerPin {
   }
 }
 
-/**
- * One pairing result for one gateway origin: the device certificate plus what this
- * client remembers about that gateway. The certificate itself never appears here —
- * `credentialRef` names it in platform secure storage.
- *
- * There is no installation id: the wire never carries one (the gateway's own
- * installation id appears only in its operator's CLI output), so a client that recorded
- * one would be recording its own invention. Three clients agree on this field list.
- */
 export class Identity {
   readonly origin: string;
   readonly deviceName: string;
@@ -68,7 +53,6 @@ export class Identity {
     this.createdAt = createdAt;
   }
 
-  /** The same identity with a credential reference that was renewed. */
   withCredential(credentialRef: string, certFingerprint: string): Identity {
     return new Identity(this.origin, this.deviceName, certFingerprint, credentialRef, this.serverPin,
       this.createdAt);
@@ -82,8 +66,6 @@ export function sameIdentity(left: Identity, right: Identity): boolean {
     left.serverPin?.certFingerprint === right.serverPin?.certFingerprint;
 }
 
-/** One way to reach one node: an origin this device holds a credential for. */
-/** The two words a link is shown in: a local one, or one over a tunnel. */
 export enum LinkKind {
   Local = 'local',
   Tunnel = 'tunnel'
@@ -94,15 +76,9 @@ export class GatewayPath {
   readonly identityRef: string;
   readonly reachable: boolean | null;
   readonly latencyMs: number | null;
-  /** Whether this address is on a private network: the *preference*, not the label. */
   readonly isPrivate: boolean;
   readonly lastCheckedAt: number | null;
-  /**
-   * What the link is *called*, which is not the same question: a gateway may declare
-   * that it carries this node over its own tunnel even though the phone reaches the
-   * gateway at home, and a person reading "本地" while their traffic crosses the
-   * internet is being told the wrong thing.
-   */
+  // A local gateway can use a tunnel to reach the node. Prefer its declared link type.
   readonly link: LinkKind;
 
   constructor(origin: string, identityRef: string, reachable: boolean | null, latencyMs: number | null,
@@ -121,7 +97,6 @@ export class GatewayPath {
   }
 }
 
-/** The merged view of one machine: the same node id seen through one or more gateways. */
 export class Node {
   readonly id: string;
   readonly name: string;
@@ -134,7 +109,6 @@ export class Node {
   }
 }
 
-/** One application of one node, as GET /__remote_everything/apps describes it. */
 export class AppInfo {
   readonly id: string;
   readonly name: string;
@@ -160,7 +134,6 @@ export class AppInfo {
   }
 }
 
-/** What one origin's GET /__remote_everything/nodes answered, kept for a cold start. */
 export class CachedNodes {
   readonly origin: string;
   readonly nodes: Node[];

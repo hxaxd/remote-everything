@@ -1,5 +1,4 @@
-# Match the complete Windows argument vector, including quoted paths and empty
-# arguments. Substring matching a configuration path can select another tunnel.
+# Match complete arguments. Two tunnel configurations can share a path prefix.
 if (-not ('RemoteEverything.ProcessCommandLine' -as [type])) {
     Add-Type -TypeDefinition @'
 using System;
@@ -50,9 +49,7 @@ function Stop-ComponentProcess($Snapshot, $Component) {
     $process = Get-Process -Id $current.ProcessId -ErrorAction SilentlyContinue
     if (-not $process) { return }
     try {
-        # Opening the process handle before killing also closes the PID reuse race.
-        # CIM timestamps have microsecond precision; Process.StartTime retains
-        # 100 ns ticks. Compare at the precision provided by the snapshot.
+        # Hold the process handle across the PID check. CIM timestamps have only microsecond precision.
         if ($process.StartTime.ToUniversalTime().ToString('yyyyMMddHHmmssffffff') -cne
             $current.CreationDate.ToUniversalTime().ToString('yyyyMMddHHmmssffffff')) {
             throw "Process start time changed for PID $($current.ProcessId); refusing to stop it."

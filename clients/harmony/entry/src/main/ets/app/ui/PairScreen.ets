@@ -1,5 +1,3 @@
-// S2: scan or paste an invitation, inspect what it says, pair.
-
 import { abilityAccessCtrl, common, PermissionRequestResult, Permissions } from '@kit.AbilityKit';
 import { scanBarcode } from '@kit.ScanKit';
 import { MessageKeys } from '../../core/model/MessageKeys';
@@ -9,9 +7,8 @@ import { Metrics, TypeScale, withAlpha, tileAlpha } from '../theme/Tokens';
 import { Header, SCREEN_FADE, palette } from './Components';
 import { PairingState } from '../State';
 
-/** S2: scan or paste an invitation, look at what it says, pair. */
 @ComponentV2
-export struct AddNodeScreen {
+export struct PairScreen {
   build() {
     NavDestination() {
       Column() {
@@ -240,7 +237,6 @@ export struct AddNodeScreen {
     .justifyContent(FlexAlign.Center)
   }
 
-  /** The machine this pairing is working on or waiting for, if the state kept it. */
   private workingNodeName(): string {
     const pairing: PairingState = model.pairing;
     if (pairing.setup !== null) {
@@ -249,12 +245,6 @@ export struct AddNodeScreen {
     return pairing.nodeName;
   }
 
-  /**
-   * Scanning uses the platform barcode kit. Runtime camera permission is requested
-   * before scanning so the user is prompted; a denial is named for what it is. A
-   * code that is not an invitation is refused here, with a word and no field
-   * filled — it is not handed down as a puzzle for the confirm step.
-   */
   private scan(): void {
     const context: common.UIAbilityContext | null = model.abilityContext();
     if (context === null) {
@@ -294,13 +284,5 @@ export struct AddNodeScreen {
       .catch((error: Object) => {
         model.showToast(MessageKeys.PAIR_SCAN_DENIED);
       });
-  }
-}
-
-/** PairScreen alias matching iOS/Android naming convention. */
-@ComponentV2
-export struct PairScreen {
-  build() {
-    AddNodeScreen()
   }
 }

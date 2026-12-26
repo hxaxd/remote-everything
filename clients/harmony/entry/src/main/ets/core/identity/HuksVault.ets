@@ -1,19 +1,4 @@
-// Sealing the API plane's credential at rest.
-//
-// The WebView's traffic needs no key material at all: the certificate manager holds
-// the private key locked in HUKS and only ever signs with it. RCP is different — it
-// takes a PKCS#12 archive and its password on every request, so the archive has to
-// exist somewhere this process can read it, and the only safe place for it is
-// sealed under a key that never leaves HUKS:
-//
-//   * one HUKS AES-256-GCM key per gateway, generated in HUKS and unexportable;
-//   * the archive and its password, concatenated, sealed as one blob;
-//   * on disk only that blob — never a PEM, never a bare PKCS#12, never a password.
-//
-// A request therefore decrypts what it needs into memory, hands it to RCP, and wipes
-// it. What is left on disk is ciphertext that only this device's HUKS can open, so
-// the residual risk is a debugger attached to a running process, not a file waiting
-// to be picked up.
+// RCP needs the archive at connection time. WebView authenticates through the certificate manager.
 
 import { util } from '@kit.ArkTS';
 import { huks } from '@kit.UniversalKeystoreKit';
@@ -50,11 +35,8 @@ function cipherProperties(purpose: number, nonce: Uint8Array, associatedData: Ui
   tag?: Uint8Array): huks.HuksParam[] {
   const props: huks.HuksParam[] = [
     uintProperty(huks.HuksTag.HUKS_TAG_ALGORITHM, huks.HuksKeyAlg.HUKS_ALG_AES),
-    // Decrypt refuses a session that does not restate the key's size — encrypt
-    // tolerates its absence, decrypt answers 401 "the parameter does not exist".
+    // HUKS requires the key size to be supplied again when decrypting.
     uintProperty(huks.HuksTag.HUKS_TAG_KEY_SIZE, huks.HuksKeySize.HUKS_AES_KEY_SIZE_256),
-    // A session moves one direction only: the purpose is single here, even though
-    // the key carries both — the platform answers a combined one with "invalid".
     uintProperty(huks.HuksTag.HUKS_TAG_PURPOSE, purpose),
     uintProperty(huks.HuksTag.HUKS_TAG_PADDING, huks.HuksKeyPadding.HUKS_PADDING_NONE),
     uintProperty(huks.HuksTag.HUKS_TAG_BLOCK_MODE, huks.HuksCipherMode.HUKS_MODE_GCM),
@@ -67,7 +49,7 @@ function cipherProperties(purpose: number, nonce: Uint8Array, associatedData: Ui
   return props;
 }
 
-/** Two byte lengths followed by the password, then the archive. */
+// The two length fields delimit the password and archive in the sealed payload.
 function pack(password: string, archive: Uint8Array): Uint8Array {
   let passwordBytes: Uint8Array = new Uint8Array(0);
   try {
@@ -131,7 +113,6 @@ export class SealedCredential {
 }
 
 export class HuksVault {
-  /** Generates the gateway's sealing key if it is not there yet. */
   private async ensureKey(alias: string): Promise<void> {
     const options: huks.HuksOptions = { properties: keyProperties() };
     let exists: boolean;
@@ -140,8 +121,7 @@ export class HuksVault {
     } catch (error) {
       const business: BusinessError = error as BusinessError;
       if (business.code === 12000011) {
-        // The platform answers "no such key" by throwing 12000011, not by
-        // returning false — the first pairing on a device always comes this way.
+        // Missing keys are reported as exceptions by the platform.
         exists = false;
       } else {
         const detail: string = `${business.code ?? ''} ${business.message ?? ''}`.trim();
@@ -218,7 +198,6 @@ export class HuksVault {
     }
   }
 
-  /** Opens a sealed credential. Any failure here means the credential is gone. */
   async unseal(alias: string, associatedData: Uint8Array, blob: Uint8Array): Promise<SealedCredential> {
     if (blob.length <= 1 + NONCE_BYTES + TAG_BYTES || blob[0] !== BLOB_VERSION) {
       throw new CredentialError('a sealed credential is not readable');
@@ -267,7 +246,6 @@ export class HuksVault {
     }
   }
 
-  /** Diagnostic self-test verifying encryption and decryption round-trip on this platform. */
   async selfTest(): Promise<boolean> {
     const alias: string = 'remote_everything_selftest';
     const aad: Uint8Array = new Uint8Array([1, 2, 3, 4]);
@@ -290,12 +268,10 @@ export class HuksVault {
     }
   }
 
-  /** Removes the sealing key, and with it every credential sealed under it. */
   async destroy(alias: string): Promise<void> {
     try {
       await huks.deleteKeyItem(alias, { properties: keyProperties() });
     } catch (error) {
-      // A key that is not there is the state this call wanted.
     }
   }
 
@@ -303,7 +279,6 @@ export class HuksVault {
     try {
       await huks.abortSession(handle, { properties: keyProperties() });
     } catch (error) {
-      // The session is gone either way.
     }
   }
 }

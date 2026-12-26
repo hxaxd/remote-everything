@@ -20,6 +20,9 @@ targets:
       - path: RemoteEverything
         excludes:
           - Resources/Info.plist
+          - Resources/FirstPaint.js
+      - path: RemoteEverything/Resources/FirstPaint.js
+        buildPhase: resources
     info:
       path: RemoteEverything/Resources/Info.plist
       # The whole plist lives here so a regenerated project regenerates a

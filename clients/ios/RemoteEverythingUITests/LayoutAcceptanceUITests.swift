@@ -1,9 +1,6 @@
 import XCTest
 
-/// Layout, language, appearance, large text and landscape evidence. The caller
-/// has already paired the simulator; these tests only need the home screen.
 final class LayoutAcceptanceUITests: XCTestCase {
-
     private var app: XCUIApplication!
 
     override func setUpWithError() throws {
@@ -36,7 +33,6 @@ final class LayoutAcceptanceUITests: XCTestCase {
         let homeLight = capture("l09-home-en-light")
         XCTAssertGreaterThan(brightness(homeLight), 150)
 
-        // Leave the client in its original Chinese, dark state.
         openSettings()
         app.buttons["中文"].tap()
         XCTAssertTrue(app.buttons["深色"].waitForExistence(timeout: 5), "the Chinese appearance options did not return")
@@ -82,7 +78,6 @@ final class LayoutAcceptanceUITests: XCTestCase {
         sleep(1)
     }
 
-
     func testIPadWideLayout() throws {
         guard ProcessInfo.processInfo.environment["RE_E2E_IPAD"] != nil else {
             throw XCTSkip("RE_E2E_IPAD not provided")
@@ -111,7 +106,6 @@ final class LayoutAcceptanceUITests: XCTestCase {
         capture("l02-ipad-landscape")
         XCUIDevice.shared.orientation = .portrait
     }
-
 
     func testIPadWideSelectionRefreshAndWebReturn() throws {
         guard ProcessInfo.processInfo.environment["RE_E2E_IPAD_WIDE"] != nil else {
@@ -212,7 +206,6 @@ final class LayoutAcceptanceUITests: XCTestCase {
         XCTAssertGreaterThan(app.windows.firstMatch.frame.height, app.windows.firstMatch.frame.width, "leaving the application left the list in landscape")
     }
 
-
     func testIPadWideOfflineDetailRecoversBySelectingAnotherNode() throws {
         guard ProcessInfo.processInfo.environment["RE_E2E_IPAD_OFFLINE"] != nil else {
             throw XCTSkip("RE_E2E_IPAD_OFFLINE not provided")
@@ -231,7 +224,6 @@ final class LayoutAcceptanceUITests: XCTestCase {
         capture("wide-error-recovered-by-selection")
     }
 
-
     func testEmptyHomeHasNoIllustrationAndACompactAction() throws {
         guard ProcessInfo.processInfo.environment["RE_E2E_EMPTY"] != nil else {
             throw XCTSkip("RE_E2E_EMPTY not provided")
@@ -245,8 +237,6 @@ final class LayoutAcceptanceUITests: XCTestCase {
         XCTAssertLessThan(action.frame.width, app.windows.firstMatch.frame.width - 80, "the empty-state action is a full-width bar")
         capture("empty-state-fixed")
     }
-
-    // MARK: - Helpers
 
     private func openPanel() {
         let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.5))

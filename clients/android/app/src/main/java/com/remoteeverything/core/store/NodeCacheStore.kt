@@ -6,14 +6,7 @@ import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import java.io.File
 
-/**
- * The last good /nodes answer per gateway, so a cold start shows the machines
- * there were a moment ago before the first probe answers. Not truth — the wire
- * rebuilds the list on every refresh — but the difference between an empty
- * screen and the machines you had.
- */
 class NodeCacheStore(private val file: File) {
-
     private val json = Json { ignoreUnknownKeys = false }
     private val serializer = MapSerializer(String.serializer(), NodesResponse.serializer())
 

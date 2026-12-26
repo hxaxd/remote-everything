@@ -1,17 +1,6 @@
 package com.remoteeverything.core.model
 
-/**
- * The names of everything a client says. These names — not sentences, and not
- * platform resources — are what the three clients agree on: each renders them
- * in its own way, in its own languages, and `clients/behavior/fixtures` asserts
- * that a given wire answer leads every client to the same name. The set itself
- * is pinned to `message-keys.json`: a new sentence appears here and there
- * together, or the behaviour test fails. A platform resource carries the same
- * name with dots replaced by underscores (`pair.scan` → `pair_scan`).
- */
 object MessageKeys {
-
-    // Actions
     const val ACTION_ADD_NODE = "action.add_node"
     const val ACTION_BACK = "action.back"
     const val ACTION_BACK_TO_NODES = "action.back_to_nodes"
@@ -23,7 +12,6 @@ object MessageKeys {
     const val ACTION_START = "action.start"
     const val ACTION_STOP = "action.stop"
 
-    // The product
     const val APP_NAME = "app.name"
     const val APP_OPEN_FAILED = "app.open_failed"
     const val APP_READY = "app.ready"
@@ -33,12 +21,10 @@ object MessageKeys {
     const val APPS_EMPTY_BODY = "apps.empty_body"
     const val APPS_EMPTY_TITLE = "apps.empty_title"
 
-    // What a device is
     const val DEVICE_CATEGORY_DEFAULT = "device.category_default"
     const val DEVICE_CATEGORY_PHONE = "device.category_phone"
     const val DEVICE_CATEGORY_TABLET = "device.category_tablet"
 
-    // The report a person copies out of a connection that will not answer
     const val DIAG_ATTEMPTS = "diag.attempts"
     const val DIAG_CAUSE = "diag.cause"
     const val DIAG_CAUSE_BAD_ANSWER = "diag.cause_bad_answer"
@@ -58,11 +44,9 @@ object MessageKeys {
     const val DIAG_SYSTEM = "diag.system"
     const val DIAG_TITLE = "diag.title"
 
-    // The screen with nothing in it yet
     const val EMPTY_BODY = "empty.body"
     const val EMPTY_TITLE = "empty.title"
 
-    // Refusals and failures
     const val ERROR_APP_GONE = "error.app_gone"
     const val ERROR_BUSY = "error.busy"
     const val ERROR_CLIENT = "error.client"
@@ -74,17 +58,14 @@ object MessageKeys {
     const val ERROR_NOT_FOUND = "error.not_found"
     const val ERROR_STOP_FAILED = "error.stop_failed"
 
-    // Pairing interrupted
     const val IDENTITY_NEEDS_PAIRING = "identity.needs_pairing"
     const val IDENTITY_NEEDS_PAIRING_BODY = "identity.needs_pairing_body"
     const val IDENTITY_NEEDS_PAIRING_TITLE = "identity.needs_pairing_title"
     const val IDENTITY_UNAUTHORIZED = "identity.unauthorized"
 
-    // Language names
     const val LANGUAGE_EN = "language.en"
     const val LANGUAGE_ZH = "language.zh"
 
-    // Node states and the node list
     const val NODE_CURRENT_LAN = "node.current_lan"
     const val NODE_CURRENT_TUNNEL = "node.current_tunnel"
     const val NODE_LAN = "node.lan"
@@ -97,7 +78,6 @@ object MessageKeys {
     const val NODES_SELECT_HINT = "nodes.select_hint"
     const val NODES_TITLE = "nodes.title"
 
-    // Pairing
     const val PAIR_ACTION_JOIN = "pair.action_join"
     const val PAIR_BAD_INVITATION = "pair.bad_invitation"
     const val PAIR_CONFIRM_BODY = "pair.confirm_body"
@@ -120,7 +100,6 @@ object MessageKeys {
     const val PAIR_WAITING_APPROVAL = "pair.waiting_approval"
     const val PAIR_WORKING = "pair.working"
 
-    // Settings
     const val SETTINGS_ABOUT = "settings.about"
     const val SETTINGS_APPEARANCE = "settings.appearance"
     const val SETTINGS_APPEARANCE_DARK = "settings.appearance_dark"
@@ -149,7 +128,6 @@ object MessageKeys {
     const val SETTINGS_UPDATES_STORE_HINT = "settings.updates_store_hint"
     const val SETTINGS_VERSION = "settings.version"
 
-    // The web view
     const val WEB_CHOOSE_FILE = "web.choose_file"
     const val WEB_DOWNLOAD_DONE = "web.download_done"
     const val WEB_DOWNLOAD_FAILED = "web.download_failed"
@@ -170,7 +148,6 @@ object MessageKeys {
     const val WEB_USER_AGENT_DESKTOP = "web.user_agent_desktop"
     const val WEB_USER_AGENT_MOBILE = "web.user_agent_mobile"
 
-    /** What a refusal code is called, wherever it arrived from. */
     fun forError(code: ErrorCode): String = when (code) {
         ErrorCode.UNAUTHORIZED, ErrorCode.NODE_NOT_FOUND, ErrorCode.NODE_REQUIRED -> ERROR_NODE_GONE
         ErrorCode.APPROVAL_PENDING -> NODE_PENDING
@@ -186,7 +163,6 @@ object MessageKeys {
         ErrorCode.NOT_FOUND, ErrorCode.FORBIDDEN -> ERROR_NOT_FOUND
     }
 
-    /** What a node's reachability is called, wherever it is shown. */
     fun forNodeStatus(status: NodeStatus): String = when (status) {
         NodeStatus.ONLINE_LAN -> NODE_LAN
         NodeStatus.ONLINE_TUNNEL -> NODE_TUNNEL
@@ -195,7 +171,6 @@ object MessageKeys {
         NodeStatus.UNKNOWN -> NODE_UNKNOWN
     }
 
-    /** What an application's state is called, wherever it is shown. */
     fun forAppState(state: AppState): String = when (state) {
         AppState.READY -> APP_READY
         AppState.STARTING -> APP_STARTING

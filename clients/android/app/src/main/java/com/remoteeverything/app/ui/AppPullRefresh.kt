@@ -24,7 +24,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 
-/** Native pull gestures; the list makes room for an unboxed progress ring. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppPullRefresh(

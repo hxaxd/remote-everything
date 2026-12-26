@@ -8,13 +8,8 @@ import org.junit.Test
 import java.net.InetSocketAddress
 import java.util.concurrent.atomic.AtomicReference
 
-/**
- * The one wire rule the review called out: pairing carries the invitation in an
- * Authorization header, because it is the one request a gateway accepts without
- * a credential. A client that drops the header cannot pair at all.
- */
+// Pairing is the only device request that precedes credential issuance.
 class OkHttpGatewayClientTest {
-
     @Test
     fun `pairing sends the invitation as the Authorization header`() = runBlocking {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)

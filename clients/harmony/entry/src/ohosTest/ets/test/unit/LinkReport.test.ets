@@ -1,8 +1,3 @@
-// The report a person copies out of a connection that will not answer: what a
-// failure is classified as, and what the report says line by line. No gateway and
-// no device are involved — the input is built by hand and `say` returns the key a
-// line came from, so an assertion reads as the report's shape.
-
 import { describe, expect, it } from '@ohos/hypium';
 import { ClientError, ErrorCode, NetworkError, WireProtocolError } from '../../../../main/ets/core/model/Errors';
 import {
@@ -17,7 +12,6 @@ import {
 const AT: number = 1758000000000;
 const BEFORE: number = 1757999940000;
 
-/** The words, as the keys they came from. */
 function say(key: string, arg: string | null): string {
   return arg === null ? key : `${key}=${arg}`;
 }

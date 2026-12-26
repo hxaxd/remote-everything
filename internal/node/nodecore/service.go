@@ -1,6 +1,7 @@
 package nodecore
 
 import (
+	"context"
 	"net/http"
 	"time"
 )
@@ -15,7 +16,9 @@ func (node *Node) Serve() error {
 	if err != nil {
 		return err
 	}
-	go node.supervise()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go node.supervise(ctx)
 	server := &http.Server{
 		Addr:              state.ListenAddress,
 		Handler:           http.HandlerFunc(node.gatewayHandler),

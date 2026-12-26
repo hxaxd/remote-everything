@@ -16,8 +16,6 @@ class InstallationIsolation(unittest.TestCase):
             root = Path(directory)
             fakebin = root / "tools"
             fakebin.mkdir()
-            # Execute both healthy and failing paths without touching services,
-            # real network endpoints, or waiting for the backoff sleeps.
             for name, body in {
                 "systemctl": 'printf "%s\\n" "$*" >> "$CALLS"\n',
                 "sleep": 'exit 0\n',

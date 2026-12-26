@@ -7,7 +7,6 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class PathSelectorTest {
-
     private fun path(origin: String, reachable: Boolean?, latency: Long?, isPrivate: Boolean) = Path(
         origin = origin,
         reachable = reachable,
@@ -46,7 +45,6 @@ class PathSelectorTest {
         val cache = PathSelector.Cache()
         val node = Node("id", "name", listOf(lan, tunnel))
         assertEquals(lan, cache.resolve(node, "wifi-a"))
-        // Even with a now-better tunnel, the cached LAN choice sticks.
         assertEquals(lan, cache.resolve(node.copy(paths = listOf(lan, tunnel.copy(latencyMs = 1))), "wifi-a"))
     }
 

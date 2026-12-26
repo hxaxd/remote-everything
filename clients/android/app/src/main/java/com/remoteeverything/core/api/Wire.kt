@@ -2,14 +2,7 @@ package com.remoteeverything.core.api
 
 import com.remoteeverything.core.json.Strict
 
-/**
- * What a decoded body must mean, on top of the shape the strict decoder already
- * guaranteed. The contract describes these rules in words — a connected catalog
- * says ready, an offline one lists nothing, a state code says what its flags do —
- * and every platform enforces them, against the same `wire-cases.json` fixture.
- */
 object Wire {
-
     fun validateNodes(response: NodesResponse) {
         require(response.ok) { "a nodes answer says it is not ok" }
         for (node in response.nodes) {
@@ -73,7 +66,6 @@ object Wire {
         require(!response.ok) { "a refusal says it is ok" }
     }
 
-    /** Whether a state code says what its flags do: the four allowed combinations. */
     private fun flagsMatch(code: AppCode, enabled: Boolean, running: Boolean): Boolean = when (code) {
         AppCode.READY -> enabled && running
         AppCode.STARTING -> enabled && !running
@@ -81,7 +73,6 @@ object Wire {
         AppCode.STOPPED -> !enabled && !running
     }
 
-    /** A control code's flags, for the four states that name a state; the others say nothing about them. */
     private fun flagsMatch(code: ControlCode, enabled: Boolean, running: Boolean): Boolean = when (code) {
         ControlCode.READY -> enabled && running
         ControlCode.STARTING -> enabled && !running

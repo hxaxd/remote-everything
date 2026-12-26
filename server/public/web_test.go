@@ -32,7 +32,6 @@ func newPublicWebTestClient(t *testing.T) (*http.Client, *cookiejar.Jar) {
 	return client, jar
 }
 
-// TestPublicWebClient_StaticAssets verifies the embedded SPA static assets are correctly served by public gateway.
 func TestPublicWebClient_StaticAssets(t *testing.T) {
 	harness := startPublicEntrance(t)
 	client, _ := newPublicWebTestClient(t)
@@ -73,13 +72,10 @@ func TestPublicWebClient_StaticAssets(t *testing.T) {
 	}
 }
 
-// TestPublicWebClient_EndToEndFlow verifies the full Web client lifecycle on public gateway:
-// pairing -> approve -> nodes query -> apps query -> logout.
 func TestPublicWebClient_EndToEndFlow(t *testing.T) {
 	harness := startPublicEntrance(t)
 	client, _ := newPublicWebTestClient(t)
 
-	// 1. Unauthenticated request to /nodes should return 401
 	unauthReq, _ := http.NewRequest(http.MethodGet, harness.status+"/__remote_everything/nodes", nil)
 	unauthReq.Host = harness.host
 	resp, err := client.Do(unauthReq)
@@ -91,7 +87,6 @@ func TestPublicWebClient_EndToEndFlow(t *testing.T) {
 		t.Fatalf("unauthenticated /nodes status = %d; want %d", resp.StatusCode, http.StatusUnauthorized)
 	}
 
-	// 2. Issue invitation on public gateway
 	var inviteOut bytes.Buffer
 	if err := harness.service.trust.RunCLI([]string{"invite", "--name", "Test Web Browser", "--node", entrancetest.NodeIDs[0], "--ttl", "10m"}, &inviteOut); err != nil {
 		t.Fatalf("failed to issue invitation: %v", err)
@@ -103,7 +98,6 @@ func TestPublicWebClient_EndToEndFlow(t *testing.T) {
 		t.Fatalf("failed to decode invitation: %v", err)
 	}
 
-	// 3. Web pair request
 	pairReqBody, _ := json.Marshal(map[string]string{
 		"client_id":   "b1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2",
 		"device_name": "Test Web Browser",
@@ -144,13 +138,11 @@ func TestPublicWebClient_EndToEndFlow(t *testing.T) {
 		t.Fatalf("unexpected pair result: %+v", pairData)
 	}
 
-	// 4. Admin approves the pending device
 	var approveOut bytes.Buffer
 	if err := harness.service.trust.RunCLI([]string{"approve", pairData.Fingerprint}, &approveOut); err != nil {
 		t.Fatalf("failed to approve device: %v", err)
 	}
 
-	// 5. Activate the web session
 	actReq, _ := http.NewRequest(http.MethodPost, harness.status+"/__remote_everything_web_activate", nil)
 	actReq.Host = harness.host
 	actReq.Header.Set("X-Remote-Everything-Web-Token", pairData.SessionToken)
@@ -164,7 +156,6 @@ func TestPublicWebClient_EndToEndFlow(t *testing.T) {
 		t.Fatalf("activate status = %d (body: %s); want %d", actResp.StatusCode, string(body), http.StatusOK)
 	}
 
-	// 6. Query /__remote_everything/nodes with web session
 	nodesReq, _ := http.NewRequest(http.MethodGet, harness.status+"/__remote_everything/nodes", nil)
 	nodesReq.Host = harness.host
 	nodesReq.Header.Set("X-Remote-Everything-Web-Token", pairData.SessionToken)
@@ -191,7 +182,6 @@ func TestPublicWebClient_EndToEndFlow(t *testing.T) {
 		t.Fatalf("unexpected nodes list: %+v", nodesData)
 	}
 
-	// 7. Query /__remote_everything/apps for the granted node
 	appsReq, _ := http.NewRequest(http.MethodGet, harness.status+"/__remote_everything/apps", nil)
 	appsReq.Host = harness.host
 	appsReq.Header.Set(proxysecurity.NodeHeader, entrancetest.NodeIDs[0])
@@ -205,7 +195,6 @@ func TestPublicWebClient_EndToEndFlow(t *testing.T) {
 		t.Fatalf("/apps status = %d; want %d", appsResp.StatusCode, http.StatusOK)
 	}
 
-	// The application origin receives its own cookie via the one-use handoff.
 	openReq, _ := http.NewRequest(http.MethodGet, harness.status+"/__remote_everything/open/editor", nil)
 	openReq.Host = harness.host
 	openReq.Header.Set(webclient.SessionHeaderName, pairData.SessionToken)
@@ -285,7 +274,6 @@ func TestPublicWebClient_EndToEndFlow(t *testing.T) {
 		t.Fatal("unprefixed cookie authorized public access")
 	}
 
-	// Management credentials are separate; cookies cannot unlock the connection.
 	check := func(path, header, credential string, want int) []byte {
 		t.Helper()
 		req, _ := http.NewRequest(http.MethodPost, harness.status+path, nil)
@@ -325,7 +313,6 @@ func TestPublicWebClient_EndToEndFlow(t *testing.T) {
 	checkApp(appCookie, 401)
 	checkApp(unlocked.Token, 200)
 
-	// 8. Logout
 	logoutReq, _ := http.NewRequest(http.MethodPost, harness.status+"/__remote_everything_web_logout", nil)
 	logoutReq.Host = harness.host
 	logoutReq.Header.Set("X-Remote-Everything-Web-Token", pairData.SessionToken)
@@ -343,7 +330,6 @@ func TestPublicWebClient_EndToEndFlow(t *testing.T) {
 
 	checkApp(unlocked.Token, 401)
 
-	// 9. Query /nodes after logout should be 401
 	afterReq, _ := http.NewRequest(http.MethodGet, harness.status+"/__remote_everything/nodes", nil)
 	afterReq.Host = harness.host
 	afterReq.Header.Set("X-Remote-Everything-Web-Token", pairData.SessionToken)

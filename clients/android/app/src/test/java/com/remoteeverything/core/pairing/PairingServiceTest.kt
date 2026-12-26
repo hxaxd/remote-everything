@@ -35,7 +35,6 @@ import java.util.Base64
 import java.util.Date
 
 class PairingServiceTest {
-
     @get:Rule
     val tempFolder = TemporaryFolder()
 
@@ -153,10 +152,8 @@ class PairingServiceTest {
         assertEquals("https://gw.example.com", (outcome as PairingService.Outcome.Activated).identity.origin)
         assertEquals("MyPhone", outcome.identity.deviceName)
 
-        // Identity stored in vault and repository
         assertNotNull(vault.load(repo.currentIdentities().single().credentialRef))
         assertEquals(1, repo.currentIdentities().size)
-        // Staged setup was cleared on activation
         assertNull(transaction.load())
     }
 
@@ -201,11 +198,9 @@ class PairingServiceTest {
         assertTrue(outcome is PairingService.Outcome.ApprovalPending)
         assertEquals("Studio", (outcome as PairingService.Outcome.ApprovalPending).nodeName)
 
-        // Staged setup remains on disk
         assertNotNull(transaction.load())
         assertEquals(0, repo.currentIdentities().size)
 
-        // Operator now approves on the gateway: next activate succeeds
         client.activateError = null
         client.activateResponse = CatalogResponse(ok = true, computer_connected = true, code = CatalogCode.READY, apps = emptyList())
 
@@ -224,8 +219,6 @@ class PairingServiceTest {
         val fixedPassword = "test-password-12345"
         val (p12, fp) = generatePkcs12(fixedPassword)
 
-        // The redeem succeeds; the activation fails because the node cannot be
-        // reached — the outcome is waiting and the staged setup stays.
         val client = TestApiClient(
             pairResponse = PairingResponse(
                 ok = true,
@@ -257,9 +250,6 @@ class PairingServiceTest {
         assertEquals(1, client.pairCalls)
         assertNotNull(transaction.load())
 
-        // The operator taps Join again on the same invitation. The invitation is
-        // spent — redeeming it once more would be answered invitation_denied —
-        // so the second run finishes what was staged instead of pairing anew.
         client.activateError = null
         val second = service.run(invitation, "Pixel")
         assertTrue(second is PairingService.Outcome.Activated)

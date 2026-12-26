@@ -12,8 +12,6 @@ type lanTunnelServerResult struct {
 	RestartRequired bool   `json:"restart_required"`
 }
 
-// renewLANTunnelServer replaces the FRPS identity without changing the LAN
-// entrance certificate, the tunnel authority or any device's pairing.
 func renewLANTunnelServer(root string) (lanTunnelServerResult, error) {
 	nodes, err := openLANNodes(root)
 	if err != nil {

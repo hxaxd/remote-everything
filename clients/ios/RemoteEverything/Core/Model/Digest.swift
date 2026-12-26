@@ -1,11 +1,7 @@
 import CryptoKit
 import Foundation
 
-/// Hashing helpers shared by the store, the credential vault and the wire
-/// client. All digests are SHA-256 and all hex is lowercase, which is how the
-/// protocol writes both a certificate fingerprint and a public key pin.
 enum Digest {
-
     static func sha256(_ data: Data) -> Data {
         Data(SHA256.hash(data: data))
     }
@@ -36,8 +32,6 @@ enum Digest {
         "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f",
     ]
 
-    /// The name one origin's material is filed under: stable, ASCII, and not the
-    /// origin itself — `re-` plus the first 16 bytes of the origin's digest.
     static func originAlias(_ origin: String) -> String {
         "re-" + String(sha256Hex(Data(origin.utf8)).prefix(32))
     }

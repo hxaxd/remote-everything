@@ -1,9 +1,7 @@
 package com.remoteeverything.app.web
 
-import android.Manifest
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
@@ -34,9 +32,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
-import androidx.activity.result.ActivityResultLauncher
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -63,23 +58,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 
-/**
- * One application, on its own origin, in a WebView of its own — a plain view
- * tree in a dedicated activity, because a WebView inside a navigating Compose
- * screen loses touches, focus and its own lifecycle. The identity is resolved
- * before the first navigation: the certificate challenge arrives on the network
- * thread and can only be answered synchronously, so by the time it does, the
- * key is already in memory.
- *
- * The screen belongs to the page: no title bar, no system bars, and everything
- * a chrome would carry waits behind the back gesture in [WebPanelView] — how
- * the screen is held, how the page introduces itself, a reload, and the way
- * out. Those two choices are per application and outlive the visit.
- */
 class AppWebActivity : ComponentActivity() {
-
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(LocaleHelper.wrap(newBase))
     }
@@ -94,7 +74,6 @@ class AppWebActivity : ComponentActivity() {
     private var popup: WebView? = null
     private var material: Pkcs12.Material? = null
     private var identityOrigin: String = ""
-    private var identityHost: String = ""
     private var serverPin: ServerPin? = null
     private var appUrl: String = ""
     private var appKey: String = ""
@@ -103,16 +82,14 @@ class AppWebActivity : ComponentActivity() {
     private var crashCount: Int = 0
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
-    private var fileChooserCallback: android.webkit.ValueCallback<Array<Uri>>? = null
-    private var pendingCaptureUri: Uri? = null
-    private var pendingWebPermission: PermissionRequest? = null
-    private var pendingGeolocation: Pair<String, GeolocationPermissions.Callback>? = null
+    private val fileChooser = WebFileChooser(this)
+    private val permissions = WebPermissions(this, ::allowedOrigin)
+    private val firstPaintScript by lazy {
+        resources.openRawResource(R.raw.first_paint).bufferedReader().use { it.readText() }
+    }
     private var downloads: WebDownloadBridge? = null
-    /** This application's panel choices, as they stand right now. */
     private var prefs: WebAppPrefs = WebAppPrefs()
-    /** The main view is destroyed and stays untouched until a new one is built. */
     private var webDestroyed: Boolean = false
-    /** The failure screen, kept so a refusal that repeats does not pile views up. */
     private var errorView: View? = null
     private var resolveJob: Job? = null
     private val vault = AndroidKeyStoreIdentityVault()
@@ -134,17 +111,12 @@ class AppWebActivity : ComponentActivity() {
         serverPin = if (pinFingerprint != null && pinPublicKey != null) {
             ServerPin(certFingerprint = pinFingerprint, publicKeyPin = pinPublicKey)
         } else null
-        identityHost = Uri.parse(identityOrigin).host.orEmpty()
         palette = WebPalette(dark)
         goFullscreen()
         buildUi()
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                // The way back opens this application's panel first — the same
-                // gesture in every other app is a menu, and here it is where the
-                // page's own settings live. Leaving is the panel's decision, not
-                // the gesture's.
                 val overlay = panel
                 when {
                     customView != null -> hideVideoFullscreen()
@@ -185,8 +157,6 @@ class AppWebActivity : ComponentActivity() {
         }
     }
 
-    // --- the screen ------------------------------------------------------------
-
     private fun goFullscreen() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.attributes = window.attributes.apply {
@@ -204,22 +174,18 @@ class AppWebActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        // Coming back to this screen is coming back to the page, not to the bars.
         if (hasFocus) hideSystemBars()
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
-        // A turn does not rebuild this screen — the page keeps its state — so the
-        // bars are hidden again here instead of waiting for the next focus change.
+        // Rotating keeps this activity alive without a new focus event.
         hideSystemBars()
     }
 
     private fun buildUi() {
         container = FrameLayout(this).apply { setBackgroundColor(palette.background) }
         showLoading()
-        // Fullscreen is the layout; the keyboard is the one thing that still has to
-        // move the page, and it arrives as an inset rather than as a resize.
         ViewCompat.setOnApplyWindowInsetsListener(container) { view, insets ->
             view.setPadding(0, 0, 0, insets.getInsets(WindowInsetsCompat.Type.ime()).bottom)
             insets
@@ -276,29 +242,9 @@ class AppWebActivity : ComponentActivity() {
 
     private fun observeFirstPaint(view: WebView?) {
         if (view == null || (view !== loadingWeb && view !== popup)) return
-        view.evaluateJavascript("""
-            (() => {
-                if (performance.getEntriesByName('first-contentful-paint').length) {
-                    RemoteEverythingPaint.painted();
-                    return;
-                }
-                if (window.__remoteEverythingPaintObserver) return;
-                const observer = new PerformanceObserver(list => {
-                    if (list.getEntries().some(entry => entry.name === 'first-contentful-paint')) {
-                        observer.disconnect();
-                        RemoteEverythingPaint.painted();
-                    }
-                });
-                window.__remoteEverythingPaintObserver = observer;
-                observer.observe({ type: 'paint', buffered: true });
-            })();
-        """.trimIndent(), null)
+        view.evaluateJavascript(firstPaintScript, null)
     }
 
-    /**
-     * A choice is written even if the screen is being left in the same breath: the
-     * write is not the screen's work to abandon.
-     */
     private fun persistPrefs() {
         val chosen = prefs
         lifecycleScope.launch {
@@ -328,13 +274,7 @@ class AppWebActivity : ComponentActivity() {
         }
     }
 
-    /**
-     * The page is loaded again, rather than reloaded. `reload()` re-issues the
-     * navigation with the headers that navigation was made with, so a freshly
-     * chosen identity would only show up on the *next* load — which is what made
-     * the choice look like it applied itself seconds later. Loading the address
-     * is the same page, read again, now.
-     */
+    // reload() would reuse the previous identity’s request headers.
     private fun reloadPage() {
         resolvePage(manual = true)
     }
@@ -342,7 +282,7 @@ class AppWebActivity : ComponentActivity() {
     private fun resolvePage(manual: Boolean) {
         resolveJob?.cancel()
         if (manual) crashCount = 0
-        cancelPagePermissions()
+        cancelPageRequests()
         closePopup(popup)
         showLoading()
         resolveJob = lifecycleScope.launch {
@@ -378,7 +318,6 @@ class AppWebActivity : ComponentActivity() {
                 }
                 destroyMainWeb()
                 identityOrigin = target.second.origin
-                identityHost = Uri.parse(identityOrigin).host.orEmpty()
                 serverPin = target.second.serverPin
                 material = vault.load(target.second.credentialRef) ?: error("identity is unavailable")
                 appUrl = target.first + launchFragment
@@ -400,11 +339,6 @@ class AppWebActivity : ComponentActivity() {
         }
     }
 
-    /**
-     * A page that asks for a desktop is asking for a desktop: the mobile token
-     * goes, Android becomes a Linux desktop, the engine and its version stay —
-     * they are the truth about what is rendering.
-     */
     private fun desktopUserAgent(mobile: String): String {
         val engine = Regex("""AppleWebKit/[\d.]+""").find(mobile)?.value ?: "AppleWebKit/537.36"
         val chrome = Regex("""Chrome/[\d.]+""").find(mobile)?.value
@@ -413,8 +347,6 @@ class AppWebActivity : ComponentActivity() {
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
-
-    // --- the web view ----------------------------------------------------------
 
     @Suppress("SetJavaScriptEnabled")
     private fun createWebView() {
@@ -428,23 +360,16 @@ class AppWebActivity : ComponentActivity() {
     private fun newWebView(): WebView {
         val view = WebView(this)
         WebViewCompat.setProfile(view, browserProfile)
-        // Match the browser canvas for pages that do not declare a background.
-        // The native panel theme must not put a dark canvas behind default black text.
         view.setBackgroundColor(Color.WHITE)
-        // This bridge only reveals this view's own first frame; it carries no credentials.
         view.addJavascriptInterface(object {
             @JavascriptInterface
             fun painted() { runOnUiThread { revealContent(view) } }
         }, "RemoteEverythingPaint")
         view.settings.apply {
             javaScriptEnabled = true
-            // The pages here come from the network only; file and content
-            // schemes have no business in an application view.
             allowFileAccess = false
             allowContentAccess = false
             domStorageEnabled = true
-            // Applications such as video conferences play on their own; requiring a
-            // gesture here is what made them look broken.
             mediaPlaybackRequiresUserGesture = false
             useWideViewPort = true
             loadWithOverviewMode = true
@@ -453,46 +378,32 @@ class AppWebActivity : ComponentActivity() {
             javaScriptCanOpenWindowsAutomatically = true
             userAgentString = if (prefs.userAgent == WebUserAgent.DESKTOP) desktopUserAgent(WebSettings.getDefaultUserAgent(this@AppWebActivity)) else WebSettings.getDefaultUserAgent(this@AppWebActivity)
         }
-        // The theme already refuses algorithmic darkening (themes.xml
-        // forceDarkAllowed=false): the page's own dark styles are what apply.
         if (BuildConfig.DEBUG) {
             WebView.setWebContentsDebuggingEnabled(true)
         }
         view.webViewClient = GatewayWebViewClient()
         view.webChromeClient = GatewayChromeClient()
         view.setDownloadListener { url, userAgent, contentDisposition, mimetype, _ ->
-            // A saved file tells the phone where it went, and saying that in the
-            // shade is a permission: asked here, where the reason is on screen.
-            requestNotificationPermission()
+            permissions.requestDownloadNotifications()
             downloads?.onDownload(view, url, userAgent, contentDisposition, mimetype)
         }
         downloads?.let { view.addJavascriptInterface(it.blobBridge, "RemoteEverythingBlob") }
         return view
     }
 
-    // Which hosts may ask for the device certificate: the gateway's own host
-    // and anything under it. Deliberately any depth — a public gateway serves
-    // each application at `<app>.<node>.<gateway host>`, two labels below the
-    // origin the device paired with — and deliberately nothing else, so the
-    // credential never rides on a host outside the gateway's namespace.
     private fun allowedHost(host: String): Boolean =
-        isGatewayHost(identityOrigin,host)
+        isGatewayHost(identityOrigin, host)
 
     private fun allowedOrigin(origin: String): Boolean = Uri.parse(origin).let { it.scheme == "https" && allowedHost(it.host.orEmpty()) }
 
-    private fun cancelPagePermissions() {
-        pendingWebPermission?.deny(); pendingWebPermission = null
-        pendingGeolocation?.let { it.second.invoke(it.first,false,false) }; pendingGeolocation = null
-        fileChooserCallback?.onReceiveValue(null); fileChooserCallback = null
+    private fun cancelPageRequests() {
+        fileChooser.cancel()
+        permissions.cancel()
     }
 
     private inner class GatewayChromeClient : WebChromeClient() {
-
         override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message): Boolean {
             if (popup != null) return false
-            // A popup opens in a WebView of its own, in the same view tree: window.open
-            // is how a good part of the web behaves, and ignoring it looks like a
-            // broken page.
             val created = newWebView()
             created.layoutParams = matchParent()
             container.addView(created)
@@ -512,57 +423,15 @@ class AppWebActivity : ComponentActivity() {
             view: WebView,
             callback: android.webkit.ValueCallback<Array<Uri>>,
             params: FileChooserParams,
-        ): Boolean {
-            fileChooserCallback?.onReceiveValue(null)
-            fileChooserCallback = callback
-            return runCatching { fileChooserLauncher.launch(chooserIntent(params)) }
-                .onFailure { fileChooserCallback = null }
-                .isSuccess
-        }
+        ): Boolean = fileChooser.show(params, callback)
 
-        /** A page asks for the camera or the microphone: the system's own question comes first. */
-        override fun onPermissionRequest(request: PermissionRequest) {
-            if (!allowedOrigin(request.origin.toString())) { request.deny(); return }
-            val wanted = request.resources.filter {
-                it == PermissionRequest.RESOURCE_VIDEO_CAPTURE || it == PermissionRequest.RESOURCE_AUDIO_CAPTURE
-            }
-            if (wanted.isEmpty()) {
-                request.deny()
-                return
-            }
-            val needed = wanted.mapNotNull { resource ->
-                when (resource) {
-                    PermissionRequest.RESOURCE_VIDEO_CAPTURE -> Manifest.permission.CAMERA
-                    PermissionRequest.RESOURCE_AUDIO_CAPTURE -> Manifest.permission.RECORD_AUDIO
-                    else -> null
-                }
-            }.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
-            if (needed.isEmpty()) {
-                request.grant(wanted.toTypedArray())
-            } else {
-                pendingWebPermission = request
-                webPermissionLauncher.launch(needed.toTypedArray())
-            }
-        }
+        override fun onPermissionRequest(request: PermissionRequest) = permissions.requestMedia(request)
 
-        override fun onPermissionRequestCanceled(request: PermissionRequest) {
-            if (pendingWebPermission === request) pendingWebPermission = null
-        }
+        override fun onPermissionRequestCanceled(request: PermissionRequest) = permissions.cancelMedia(request)
 
-        /** A page asks where it is: granted once the platform permission is actually there. */
         override fun onGeolocationPermissionsShowPrompt(origin: String?, callback: GeolocationPermissions.Callback?) {
-            if (origin == null || callback == null) return
-            if (!allowedOrigin(origin)) { callback.invoke(origin,false,false); return }
-            val needed = listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
-                .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
-            if (needed.isEmpty()) {
-                callback.invoke(origin, true, false)
-            } else {
-                pendingGeolocation = origin to callback
-                locationPermissionLauncher.launch(needed.toTypedArray())
-            }
+            if (origin != null && callback != null) permissions.requestLocation(origin, callback)
         }
-
         override fun onShowCustomView(view: View, callback: CustomViewCallback) {
             if (customView != null) {
                 callback.onCustomViewHidden()
@@ -586,15 +455,13 @@ class AppWebActivity : ComponentActivity() {
         customView = null
         val callback = customViewCallback
         customViewCallback = null
-        // The callback speaks for the page that asked for the video. A teardown
-        // that follows a dead or dying page tells it nothing: there is no page
-        // left to hand the screen back to.
+        // The callback belongs to the old page and must not run after its renderer exits.
         if (notify) callback?.onCustomViewHidden()
     }
 
     private fun closePopup(window: WebView?) {
         if (window != null && window === popup) {
-            cancelPagePermissions()
+            cancelPageRequests()
             container.removeView(window)
             popupLoadingView?.let { container.removeView(it) }
             popupLoadingView = null
@@ -603,109 +470,18 @@ class AppWebActivity : ComponentActivity() {
         }
     }
 
-    /**
-     * The main view goes out of the tree first and is destroyed second —
-     * destroy() is only legal on a view that no view system holds — and the
-     * flag is what keeps it from being destroyed twice: the field survives the
-     * view (it cannot be unset), so the flag is the truth about the view.
-     */
+    // WebView.destroy() requires a detached view.
     private fun destroyMainWeb() {
-        cancelPagePermissions()
+        cancelPageRequests()
         if (webDestroyed || !::web.isInitialized) return
         container.removeView(web)
         web.destroy()
         webDestroyed = true
     }
 
-    // --- what the page may ask the system for ------------------------------------
-
-    /** One chooser that is the page's own: files, or a fresh picture. */
-    private fun chooserIntent(params: WebChromeClient.FileChooserParams): Intent {
-        val accepted = params.acceptTypes.filter { it.isNotBlank() }
-        val content = Intent(Intent.ACTION_GET_CONTENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE)
-            type = "*/*"
-            if (accepted.isNotEmpty()) putExtra(Intent.EXTRA_MIME_TYPES, accepted.toTypedArray())
-            if (params.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE) {
-                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-            }
-        }
-        val chooser = Intent.createChooser(content, getString(R.string.web_choose_file))
-        val capture = captureIntent(accepted)
-        if (capture != null) chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf(capture))
-        return chooser
-    }
-
-    /** A page that accepts an image gets the camera offered beside the files. */
-    private fun captureIntent(accepted: List<String>): Intent? {
-        val wantsImage = accepted.isEmpty() || accepted.any { it == "*/*" || it.startsWith("image/") }
-        if (!wantsImage) return null
-        return runCatching {
-            val directory = File(cacheDir, "uploads").apply { mkdirs() }
-            val photo = File(directory, "capture-${System.currentTimeMillis()}.jpg")
-            val uri = FileProvider.getUriForFile(this, "$packageName.webfiles", photo)
-            pendingCaptureUri = uri
-            Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE).apply {
-                putExtra(android.provider.MediaStore.EXTRA_OUTPUT, uri)
-                addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-            }
-        }.getOrNull()
-    }
-
-    private val fileChooserLauncher: ActivityResultLauncher<Intent> =
-        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            val callback = fileChooserCallback ?: return@registerForActivityResult
-            fileChooserCallback = null
-            val capture = pendingCaptureUri
-            pendingCaptureUri = null
-            // A cancelled chooser is a page told nothing was chosen — never the
-            // capture URI, which no camera has written to in that case. A capture
-            // that did happen answers with no data: the picture is the URI it was
-            // told to write to.
-            val chosen = if (result.resultCode == android.app.Activity.RESULT_OK) {
-                WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)
-                    ?: capture?.let { arrayOf(it) }
-            } else null
-            callback.onReceiveValue(chosen)
-        }
-
-    private val webPermissionLauncher: ActivityResultLauncher<Array<String>> =
-        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
-            val request = pendingWebPermission ?: return@registerForActivityResult
-            pendingWebPermission = null
-            val wanted = request.resources.filter { it == PermissionRequest.RESOURCE_VIDEO_CAPTURE || it == PermissionRequest.RESOURCE_AUDIO_CAPTURE }
-            val granted = wanted.filter { resource -> checkSelfPermission(if (resource == PermissionRequest.RESOURCE_VIDEO_CAPTURE) Manifest.permission.CAMERA else Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED }
-            if (granted.size == wanted.size && wanted.isNotEmpty() && allowedOrigin(request.origin.toString())) request.grant(granted.toTypedArray()) else request.deny()
-        }
-
-    private val locationPermissionLauncher: ActivityResultLauncher<Array<String>> =
-        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
-            val pending = pendingGeolocation ?: return@registerForActivityResult
-            pendingGeolocation = null
-            pending.second.invoke(pending.first, grants.values.any { it }, false)
-        }
-
-    /**
-     * The receipt for a download is a notification, and drawing one is a
-     * permission the person has to give. A refusal is not a dead end: the file is
-     * still saved, and the toast still says where.
-     */
-    private fun requestNotificationPermission() {
-        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) return
-        val permission = Manifest.permission.POST_NOTIFICATIONS
-        if (checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) return
-        runCatching { notificationPermissionLauncher.launch(permission) }
-    }
-
-    private val notificationPermissionLauncher: ActivityResultLauncher<String> =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
-
-    // --- navigation ------------------------------------------------------------
-
     private inner class GatewayWebViewClient : WebViewClient() {
-
         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-            cancelPagePermissions()
+            cancelPageRequests()
             super.onPageStarted(view, url, favicon)
         }
 
@@ -720,23 +496,16 @@ class AppWebActivity : ComponentActivity() {
         }
 
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-            // A frame inside the page is the page's own affair: only a main-frame
-            // navigation decides whether the visit stays inside the gateway.
             if (!request.isForMainFrame) return false
             if (view === popup && request.url.scheme in listOf("https","about","blob","data")) return false
             val host = request.url.host.orEmpty()
             if (request.url.scheme == "https" && allowedHost(host)) return false
-            // Anything that leaves the gateway goes to the system browser: this
-            // WebView carries a device certificate, and it is not for other sites.
             runCatching { startActivity(Intent(Intent.ACTION_VIEW, request.url)) }
             return true
         }
 
         override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
             super.onReceivedError(view, request, error)
-            // Only the main frame is the page: a resource that failed is a broken
-            // picture, not a broken visit. An error page that is already showing
-            // is not replaced by another one.
             if (request?.isForMainFrame == true && errorView == null) {
                 if (view === popup) closePopup(view) else showFailure(getString(R.string.web_load_failed))
             }
@@ -756,14 +525,7 @@ class AppWebActivity : ComponentActivity() {
         }
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-            // One render process may carry several of this screen's WebViews, and
-            // the system reports each affected one in turn, asking about the view
-            // it names and nothing else (WebViewClient.onRenderProcessGone). A
-            // reported view can never be used again: it leaves the tree and is
-            // destroyed, with the fullscreen video it may own going with it. What
-            // is rebuilt is the main page alone, and only for a while — a crash
-            // that keeps coming back becomes an error screen — because a popup is
-            // the page's afterthought, and the person opens it again.
+            // A shared renderer reports each affected view separately. Only recreate the main view.
             when {
                 view === popup -> {
                     hideVideoFullscreen(notify = false)
@@ -774,9 +536,6 @@ class AppWebActivity : ComponentActivity() {
                     hideVideoFullscreen(notify = false)
                     destroyMainWeb()
                     if (crashCount <= 2) {
-                        // The panel goes back on top, the order the screen was
-                        // built in: a web added after it would lie over the panel
-                        // and the back gesture would never reach it again.
                         resolvePage(manual = false)
                     } else {
                         showFailure(getString(R.string.web_load_failed))
@@ -805,9 +564,6 @@ class AppWebActivity : ComponentActivity() {
         loadingWeb = null
         loadingView?.let { container.removeView(it) }
         loadingView = null
-        // The page is over, whatever it was showing: the popup and the fullscreen
-        // video go with the main view, each destroyed once, out of the tree
-        // before destroy() is called on it.
         hideVideoFullscreen(notify = false)
         closePopup(popup)
         destroyMainWeb()
@@ -829,7 +585,7 @@ class AppWebActivity : ComponentActivity() {
 
     override fun onDestroy() {
         resolveJob?.cancel()
-        cancelPagePermissions()
+        cancelPageRequests()
         hideVideoFullscreen(notify = false)
         closePopup(popup)
         destroyMainWeb()
@@ -844,10 +600,6 @@ class AppWebActivity : ComponentActivity() {
         private const val ExtraPinPublicKey = "pinPublicKey"
         private const val ExtraDark = "dark"
 
-        /**
-         * @param appKey which application this is, as `nodeId/appId`: what its
-         * panel choices are remembered against.
-         */
         fun intent(
             context: Context,
             url: String,

@@ -1,10 +1,3 @@
-// The single view model facade: coordinates controllers and UI state.
-//
-// The navigation stack is held and driven here on purpose, and is not extracted
-// into a coordinator: pushing and popping destinations is the platform shell's own
-// idiom (NavPathStack belongs to the ability's UI, not to a use case), so the few
-// wrappers below are the whole of it.
-
 import { common, ConfigurationConstant } from '@kit.AbilityKit';
 import { deviceInfo } from '@kit.BasicServicesKit';
 import { LinkKind, AppInfo, AppState, Appearance, GatewayPath, Identity, Language, NodeStatus } from '../core/model/Models';
@@ -35,10 +28,8 @@ import { PairingSession } from './PairingSession';
 export { CatalogPhase, CatalogState, NodeRow, PairingState, PairingStage, WebSession } from './State';
 
 const TOAST_MS = 2500;
-/** The copy's own confirmation: the shortest thing this app says. */
 const COPIED_MS = 1200;
 
-/** Two digits, the way a timestamp reads. */
 function pad2(value: number): string {
   return value < 10 ? `0${value}` : `${value}`;
 }
@@ -52,15 +43,11 @@ export class AppModel {
   @Trace update: UpdateCheck | null = null;
   @Trace checkingUpdate: boolean = false;
   @Trace toast: string = '';
-  /** A line already spoken, for the message that carries a name (a saved file). */
   @Trace toastText: string = '';
   @Trace wide: boolean = false;
   @Trace deviceName: string = '';
   @Trace selectedApp: AppInfo | null = null;
   @Trace pendingLink: string = '';
-  /** The web host on top must own the whole window. Settings and pairing stay
-   *  beside the list, so they never touch the bar — a system back that pops them
-   *  inside Navigation would otherwise leave the bar hidden. */
   @Trace paneFullscreen: boolean = false;
 
   @Trace nodesController: NodesController;
@@ -102,7 +89,6 @@ export class AppModel {
   private versionName: string = '';
   private systemDark: boolean = false;
   private openingApp: boolean = false;
-  /** The pushed screens, mirroring the navigation stack, to know which one is on top. */
   private paneStack: string[] = [];
   constructor() {
     this.client = new ProtocolClient(this.vault);
@@ -134,8 +120,6 @@ export class AppModel {
     };
   }
 
-  // ---- Lifecycle ---------------------------------------------------------------
-
   async boot(context: common.UIAbilityContext): Promise<void> {
     if (this.started) {
       return;
@@ -150,8 +134,6 @@ export class AppModel {
     this.systemDark = WindowLayout.readSystemDark(context);
     this.dark = WindowLayout.effectiveDark(this.settings.appearance, this.systemDark);
     WindowLayout.applySystemBars(context, this.dark);
-    // The network the device is on is watched from here up: a change asks every
-    // gateway again immediately, the way the other clients answer a network swap.
     this.environment.onNetworkChange = (): void => {
       this.onNetworkChanged();
     };
@@ -175,8 +157,6 @@ export class AppModel {
       this.environment.start();
       this.refreshNodes();
       this.startNodesRefresh();
-      // A node page that was open when the app left keeps its 30s catalog tick:
-      // the screen is still there, so it still asks.
       if (this.catalogNodeId !== '') {
         this.startCatalogRefresh();
       }
@@ -191,10 +171,6 @@ export class AppModel {
     if (this.context === null || colorMode === undefined) {
       return;
     }
-    // The application's own colour choice rides in this config while one is
-    // applied: reading it then would mistake the app's choice for the system's,
-    // and "follow the system" would follow the last thing the operator picked.
-    // Only when the app follows the system does the config say what the system does.
     if (this.settings.appearance !== Appearance.System) {
       return;
     }
@@ -221,21 +197,15 @@ export class AppModel {
       this.dark = WindowLayout.effectiveDark(appearance, this.systemDark);
       if (this.context !== null) { WindowLayout.applySystemBars(this.context, this.dark); }
     }
-    // Following the system is resolved by its configuration event, in the same
-    // frame as the native colour transition, rather than from a cached app mode.
   }
 
   listenWindowSize(context: Context | undefined): void {
     WindowLayout.listenWindowSize(context, (wide: boolean, shortSideVp: number) => {
       this.wide = wide;
-      // The whole visual scale rides on the short side, so a tablet reads like a
-      // larger phone and not like a phone seen from across the room.
       TypeScale.applyScale(TypeScale.uiScale(shortSideVp));
       Metrics.applyScale(TypeScale.uiScale(shortSideVp));
     });
   }
-
-  // ---- Nodes -------------------------------------------------------------------
 
   async refreshNodes(force: boolean = false): Promise<void> {
     await this.nodesController.refreshNodes(force);
@@ -259,27 +229,16 @@ export class AppModel {
     return (row === null || !row.isOnline) ? null : row.chosen;
   }
 
-  /** What this node's state is called right now, for the header's subtitle. */
   nodeStatus(): NodeStatus {
     const row: NodeRow | null = this.nodeRow(this.catalogNodeId);
     return row === null ? NodeStatus.Unknown : row.status;
   }
 
-  /** Whether the link in use right now is the local one, in the words this app shows. */
   nodeLinkIsLocal(): boolean {
     const path: GatewayPath | null = this.nodePath();
     return path !== null && path.link === LinkKind.Local;
   }
 
-  // ---- Connections -------------------------------------------------------------
-
-  /**
-   * The report a person copies out of a connection that will not answer.
-   *
-   * It is built here rather than on the screen because most of it is not on the
-   * screen: what the last few probes failed with, when this connection last
-   * answered, and which road each machine of it was reachable by.
-   */
   troubleReport(identity: Identity): string {
     const trouble: LinkTrouble | null = this.troubleFor(identity.origin);
     if (trouble === null) {
@@ -320,16 +279,11 @@ export class AppModel {
     );
   }
 
-  /** Why this connection is not answering, or null while it is. */
   troubleFor(origin: string): LinkTrouble | null {
     const trouble: LinkTrouble | undefined = this.trouble.get(origin);
     return trouble === undefined ? null : trouble;
   }
 
-  /**
-   * What a reader needs to know about the device the report came from, in one
-   * line: the system, its API level, and what the device calls itself.
-   */
   private systemLine(): string {
     const parts: string[] = [];
     try {
@@ -339,7 +293,6 @@ export class AppModel {
         parts.push(api > 0 ? `${os} (API ${api})` : os);
       }
     } catch (error) {
-      // A platform that will not answer leaves the line short rather than wrong.
     }
     try {
       const market: string = deviceInfo.marketName;
@@ -348,7 +301,6 @@ export class AppModel {
         parts.push(model);
       }
     } catch (error) {
-      // Same: the report is still worth copying without the model.
     }
     return parts.length > 0 ? parts.join(' · ') : 'unknown';
   }
@@ -359,26 +311,22 @@ export class AppModel {
       `${pad2(date.getHours())}:${pad2(date.getMinutes())}:${pad2(date.getSeconds())}`;
   }
 
-  // ---- Catalog & Apps ----------------------------------------------------------
-
   async loadCatalog(nodeId: string): Promise<void> {
     await this.catalogController.loadCatalog(nodeId);
   }
 
-  /**
-   * A person asking again from a screen that says something is unreachable: the
-   * node list is read again — the paths it carries are what a catalog is fetched
-   * through — and the screen says it is trying before the answer arrives, so the
-   * button is not a button that does nothing.
-   */
   async retryCatalog(nodeId: string): Promise<void> {
-    this.catalogController.catalog = new CatalogState(CatalogPhase.Loading, nodeId, [], null, '');
+    this.catalogController.catalog = new CatalogState(CatalogPhase.Loading, nodeId, [], null);
     await this.refreshNodes();
     await this.loadCatalog(nodeId);
   }
 
-  async toggleApp(nodeId: string, app: AppInfo): Promise<void> {
-    await this.catalogController.toggleApp(nodeId, app);
+  isControlling(appId: string): boolean {
+    return this.catalogController.isControlling(appId);
+  }
+
+  controlApp(app: AppInfo, start: boolean): Promise<void> {
+    return this.catalogController.controlApp(this.catalogNodeId, app, start);
   }
 
   async beginWeb(nodeId: string, app: AppInfo): Promise<void> {
@@ -389,15 +337,10 @@ export class AppModel {
     this.catalogController.closeWeb();
   }
 
-  /** Marks the open web session failed: the screen shows it with a retry. */
   failWeb(key: string): void {
     this.catalogController.webFailed = key;
   }
 
-  /**
-   * What the web host remembers for one application, as `nodeId/appId` names it,
-   * and where a change to those two choices is written.
-   */
   webAppPrefs(appKey: string): WebAppPrefs {
     return this.settingsStore.readWebAppPrefs(appKey);
   }
@@ -405,8 +348,6 @@ export class AppModel {
   saveWebAppPrefs(appKey: string, prefs: WebAppPrefs): void {
     this.settingsStore.writeWebAppPrefs(appKey, prefs);
   }
-
-  // ---- Pairing -----------------------------------------------------------------
 
   setDeviceName(name: string): void {
     this.deviceName = name;
@@ -460,8 +401,6 @@ export class AppModel {
     return link;
   }
 
-  // ---- Updates & Maintenance ---------------------------------------------------
-
   async checkUpdate(): Promise<void> {
     if (this.checkingUpdate) {
       return;
@@ -480,23 +419,16 @@ export class AppModel {
   }
 
   async forget(origin: string): Promise<void> {
-    // The pairing still staged for this gateway is part of what is being
-    // forgotten — its staged file and its approval polling go with the identity
-    // (behavior README: forgetting leaves no half-pairing).
     await this.pairingSession.forget(origin);
     await this.nodesController.forget(origin);
     this.catalogController.forgetApplicationHosts(origin);
     if (this.catalogController.catalogNodeId !== '') {
       this.catalogController.catalog = new CatalogState(CatalogPhase.Loading,
-        this.catalogController.catalogNodeId, [], null, '');
+        this.catalogController.catalogNodeId, [], null);
     }
     await this.refreshNodes();
   }
 
-  /**
-   * Whether a pasted or scanned line is an invitation this client would act on:
-   * what the input field answers as it is being typed.
-   */
   linkIsValid(raw: string): boolean {
     if (raw.trim().length === 0) {
       return false;
@@ -509,7 +441,6 @@ export class AppModel {
     }
   }
 
-  /** Asking a pending pairing to ask again, from the banner or the waiting screen. */
   retryStaged(origin?: string): Promise<void> {
     return this.pairingSession.retryStaged(origin);
   }
@@ -518,13 +449,11 @@ export class AppModel {
     await this.pairingSession.forget(origin);
   }
 
-  /** A network came or went: ask every gateway again, now, not on the next timer. */
   private onNetworkChanged(): void {
     if (!this.loaded) {
       return;
     }
-    // Forced: a refresh already in flight must not swallow the network change —
-    // the roads this phone just lost or gained are the very thing to re-decide.
+    // A route change during refresh must invalidate results from the previous network.
     this.refreshNodes(true);
     if (this.catalogNodeId !== '') {
       this.loadCatalog(this.catalogNodeId);
@@ -534,8 +463,6 @@ export class AppModel {
   async removeIdentity(origin: string): Promise<void> {
     await this.forget(origin);
   }
-
-  // ---- Navigation --------------------------------------------------------------
 
   attachStack(stack: NavPathStack): void {
     this.stack = stack;
@@ -553,7 +480,7 @@ export class AppModel {
 
   selectNode(nodeId: string): void {
     this.catalogController.catalogNodeId = nodeId;
-    this.catalogController.catalog = new CatalogState(CatalogPhase.Loading, nodeId, [], null, '');
+    this.catalogController.catalog = new CatalogState(CatalogPhase.Loading, nodeId, [], null);
     this.loadCatalog(nodeId);
     this.startCatalogRefresh();
     this.pushPane('node');
@@ -564,14 +491,11 @@ export class AppModel {
     this.popPane();
   }
 
-  /** The way out of a sub-screen: one step back in the navigation stack. */
   goBack(): void {
     this.popPane();
   }
 
   openApp(nodeId: string, app: AppInfo): void {
-    // One web screen at a time: a double tap that pushes twice would leave a
-    // second screen under the first, and a back that needs two presses.
     if (this.openingApp) {
       return;
     }
@@ -580,7 +504,6 @@ export class AppModel {
     this.pushPane('web');
   }
 
-  /** The web screen has asked for the application and settled — the door is open again. */
   openAppSettled(): void {
     this.openingApp = false;
   }
@@ -592,7 +515,6 @@ export class AppModel {
     this.popPane();
   }
 
-  /** The system back key: a pushed screen pops one step; the list itself leaves the app. */
   onSystemBack(): boolean {
     if (this.paneStack.length === 0) {
       return false;
@@ -624,8 +546,6 @@ export class AppModel {
     const top: string = this.paneStack.length > 0 ? this.paneStack[this.paneStack.length - 1] : '';
     this.paneFullscreen = top === 'web';
   }
-
-  // ---- Timers & Toast ----------------------------------------------------------
 
   startNodesRefresh(): void {
     if (this.refreshTimer >= 0) {
@@ -663,14 +583,12 @@ export class AppModel {
     this.armToastTimer();
   }
 
-  /** A toast whose words are not a key's: a file's name, with the key's sentence around it. */
   showToastText(text: string): void {
     this.toast = '';
     this.toastText = text;
     this.armToastTimer();
   }
 
-  /** The shortest toast there is: one word about a tap that has already happened. */
   showBriefToast(key: string): void {
     this.toastText = '';
     this.toast = key;

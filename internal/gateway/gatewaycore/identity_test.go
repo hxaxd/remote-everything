@@ -7,8 +7,6 @@ import (
 	"testing"
 )
 
-// A gateway that is already bound must keep the token its node accepted: adding
-// that node again may not mint a new one.
 func TestEnsureNodeTokenCreatesOnceAndKeepsTheToken(t *testing.T) {
 	root := t.TempDir()
 	nodeID := strings.Repeat("a1", 32)
@@ -29,7 +27,6 @@ func TestEnsureNodeTokenCreatesOnceAndKeepsTheToken(t *testing.T) {
 	if read, err := ReadNodeToken(root, nodeID); err != nil || read != first {
 		t.Fatalf("ReadNodeToken = %q, %v", read, err)
 	}
-	// One token per node: what one of them was given says nothing about another.
 	other, err := EnsureNodeToken(root, strings.Repeat("b2", 32))
 	if err != nil || other == first {
 		t.Fatalf("the second node got %q, %v", other, err)
@@ -54,8 +51,6 @@ func TestReadNodeTokenRejectsAMalformedToken(t *testing.T) {
 	if _, err := EnsureNodeToken(root, nodeID); err == nil {
 		t.Fatal("ensure overwrote a malformed control token instead of reporting it")
 	}
-	// A node id is part of the path its token is kept at, so one that is not an id
-	// is refused rather than followed.
 	if _, err := ReadNodeToken(root, "../control-token"); err == nil {
 		t.Fatal("a path was accepted as a node id")
 	}

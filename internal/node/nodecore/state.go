@@ -14,15 +14,10 @@ import (
 	"github.com/hxaxd/remote-everything/internal/infra/jsonfile"
 	"github.com/hxaxd/remote-everything/internal/infra/netaddr"
 	"github.com/hxaxd/remote-everything/internal/infra/secret"
-	"github.com/hxaxd/remote-everything/internal/node/nodeadapter"
 )
 
 var validToken = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
-// GatewayBinding is one gateway as the node knows it: the installation identity
-// it is bound by and the control token it authenticates with. Everything else a
-// gateway owns — its certificates, its tunnel — stays on the gateway side.
-// Each binding keeps its own subdirectory under bindings/.
 type GatewayBinding struct {
 	InstallationID   string `json:"installation_id"`
 	ControlTokenFile string `json:"control_token_file"`
@@ -34,7 +29,6 @@ type State struct {
 	Bindings      []GatewayBinding `json:"bindings"`
 }
 
-// BindingResult is returned by Initialize and AddBinding.
 type BindingResult struct {
 	OK             bool   `json:"ok"`
 	State          string `json:"state"`
@@ -66,8 +60,9 @@ type Node struct {
 	bindingsRoot string
 	platform     Platform
 	logMu        sync.Mutex
-	adapters     map[string]*nodeadapter.Adapter
-	adaptersMu   sync.RWMutex
+	processes    map[string]*appProcess
+	processesMu  sync.RWMutex
+	appChanges   chan appChange
 }
 
 func statePaths(root string) (*Node, error) {
@@ -114,18 +109,12 @@ func LoadState(root string) (State, error) {
 	return node.currentState()
 }
 
-// currentState reads node.json on every call. The state file is the single
-// source of truth for bindings and listen address, so binding add/remove take
-// effect on the running serve without a restart.
+// Read bindings on each request so the running service observes CLI changes.
 func (node *Node) currentState() (State, error) {
 	return loadStateFile(node.stateFile)
 }
 
-// Initialize creates a new node that listens on listenHost with an allocated
-// port. The host is the address a gateway dials, so a node whose gateway runs on
-// another machine has to listen on an address that machine can reach; the
-// default loopback suits a gateway on the same machine and the tunnel form. No
-// bindings are created — use AddBinding for that.
+// Initialize preserves the listener on repeated calls. A remote gateway needs a host it can dial.
 func Initialize(root, listenHost string) (BindingResult, error) {
 	node, err := statePaths(root)
 	if err != nil {
@@ -181,10 +170,7 @@ func Initialize(root, listenHost string) (BindingResult, error) {
 	}, nil
 }
 
-// AddBinding reads an identity bundle and registers a gateway binding.
-// Re-adding the same installation is idempotent: writeBootstrapFile rejects an
-// existing token file that differs from the bundle, and an identical token
-// leaves both the file and the state entry unchanged.
+// AddBinding accepts the same token again but refuses an unrequested replacement.
 func AddBinding(root, bootstrapRoot string) (BindingResult, error) {
 	bundle, err := deploymentbootstrap.ReadNodeBundle(bootstrapRoot)
 	if err != nil {
@@ -232,8 +218,7 @@ func AddBinding(root, bootstrapRoot string) (BindingResult, error) {
 	}, nil
 }
 
-// RemoveBinding removes a gateway binding and deletes its materials.
-// Idempotent — returns nil if the binding does not exist.
+// RemoveBinding also deletes the credential files. An absent binding succeeds.
 func RemoveBinding(root, installationID string) error {
 	node, err := statePaths(root)
 	if err != nil {
@@ -272,18 +257,15 @@ func Open(root string, platform Platform) (*Node, error) {
 		return nil, err
 	}
 	node.platform = platform
-	node.adapters = map[string]*nodeadapter.Adapter{}
+	node.processes = make(map[string]*appProcess)
+	node.appChanges = make(chan appChange, 1)
 	if _, err := node.loadRegistry(); err != nil {
 		return nil, err
 	}
 	return node, nil
 }
 
-// RepairPorts reallocates the address the node listens on, keeping its identity.
-// An empty listenHost keeps the host the node already listens on, which is what
-// its gateways are configured with; a host moves the node to another address,
-// which is how a node whose network address changed is put back in reach without
-// minting a new identity.
+// RepairPorts preserves node identity and, when listenHost is empty, the current host.
 func RepairPorts(root, listenHost string) (BindingResult, error) {
 	node, err := statePaths(root)
 	if err != nil {

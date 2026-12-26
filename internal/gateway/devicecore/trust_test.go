@@ -8,8 +8,6 @@ import (
 	"testing"
 )
 
-// A device CA whose self-signature does not check out must be refused, not
-// silently trusted: every device credential a gateway accepts is signed by it.
 func TestLoadIssuerRejectsTamperedSelfSignature(t *testing.T) {
 	root := t.TempDir()
 	if _, err := EnsureIssuer(root); err != nil {
@@ -49,7 +47,6 @@ func TestOpenCreatesTheTrustAndRefusesHalfAnIdentity(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "device-issuer.crt.pem")); err != nil {
 		t.Fatalf("device CA is missing: %v", err)
 	}
-	// A gateway without an installation id has nothing to bind devices to.
 	if _, err := Open(Config{Root: root, Node: node}); err == nil {
 		t.Fatal("a trust without an installation id was opened")
 	}

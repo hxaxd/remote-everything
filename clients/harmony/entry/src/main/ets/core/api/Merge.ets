@@ -3,7 +3,6 @@ import { NodeSummary, NodesAnswer } from './Dto';
 import { ClientError } from '../model/Errors';
 import { hostnameOf } from './Origins';
 
-/** One gateway's answer to a probe, and how long it took to arrive. */
 export class OriginProbe {
   readonly origin: string;
   readonly reachable: boolean;
@@ -29,7 +28,6 @@ export class OriginProbe {
   }
 }
 
-/** Whether an address is one that only the local network can reach. */
 export function isPrivateHost(hostname: string): boolean {
   let host: string = hostname.toLowerCase();
   if (host.startsWith('[') && host.endsWith(']')) { host = host.substring(1,host.length - 1); }
@@ -79,10 +77,6 @@ export function isPrivateOrigin(origin: string): boolean {
   return isPrivateHost(hostnameOf(origin));
 }
 
-/**
- * Merges what the gateways answered into one list, keyed by node id.
- * Nodes are never added or removed here: a node appears because an answer carried it.
- */
 export function mergeNodes(probes: OriginProbe[], identities: Identity[], previous: Node[]): Node[] {
   const identityByOrigin: Map<string, Identity> = new Map<string, Identity>();
   for (const identity of identities) {
@@ -97,10 +91,6 @@ export function mergeNodes(probes: OriginProbe[], identities: Identity[], previo
       for (const summary of probe.nodes) {
       const path: GatewayPath = new GatewayPath(probe.origin, identity.credentialRef, true, probe.latencyMs,
         isPrivateHost(hostnameOf(probe.origin)), null,
-        // A gateway that declared how it reaches the node is believed; one that said
-        // nothing leaves the client to judge by the address it dials. Either way a
-        // path that leaves the local network reads as a tunnel, because that is what
-        // it costs the person using it.
         summary.link === 'tunnel' || !isPrivateHost(hostnameOf(probe.origin))
           ? LinkKind.Tunnel : LinkKind.Local);
       const existing: GatewayPath[] | undefined = pathsByNode.get(summary.id);
@@ -114,8 +104,6 @@ export function mergeNodes(probes: OriginProbe[], identities: Identity[], previo
       }
       continue;
     }
-  // A gateway that did not answer keeps its nodes in the list, marked as not
-  // probed, so a list that was there a moment ago does not blink out of existence.
     for (const node of previous) {
       for (const path of node.paths) {
         if (path.origin !== identity.origin) {

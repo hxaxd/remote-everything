@@ -74,8 +74,6 @@ fun SettingsScreen(vm: AppModel, onBack: () -> Unit, embedded: Boolean = false) 
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
-        // Beside the list, the surrounding layout has taken the system insets
-        // already: taking them here too would double the bars above and below.
         contentWindowInsets = if (embedded) WindowInsets(0, 0, 0, 0) else ScaffoldDefaults.contentWindowInsets,
         topBar = {
             TopAppBar(
@@ -92,17 +90,9 @@ fun SettingsScreen(vm: AppModel, onBack: () -> Unit, embedded: Boolean = false) 
             )
         },
     ) { padding ->
-        // Copying is what a person does with an address or a name, and a copy with
-        // nothing to show for it is a copy nobody trusts: the screen says so,
-        // every time, on every version of the system. (A newer Android draws its
-        // own little clipboard chip as well, which is its business; a phone whose
-        // maker turned that off is exactly why this does not depend on it.)
         val scope = rememberCoroutineScope()
         val copy: (String) -> Unit = { value ->
             scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(null, value))) }
-            // The confirmation is about a tap that has already happened: shown long
-            // enough to be seen, and then out of the way rather than sitting over the
-            // screen for four seconds.
             scope.launch { snackbar.showSnackbar(message = copied, duration = SnackbarDuration.Indefinite) }
             scope.launch {
                 delay(CopiedNoticeMs)
@@ -160,11 +150,6 @@ fun SettingsScreen(vm: AppModel, onBack: () -> Unit, embedded: Boolean = false) 
                 ) { index ->
                     val identity = state.identities[index]
                     var confirming by remember { mutableStateOf(false) }
-                    // One connection is one block: the address and the name this
-                    // device was admitted under, each a tap away from the
-                    // clipboard, with the way out at the far end. Two blocks never
-                    // touch — a stray tap must not be able to forget the wrong
-                    // gateway.
                     val trouble = state.trouble[identity.origin]
                     val troubleReason = trouble?.kind?.let { l10n(it.messageKey) }
                     ConnectionRow(
@@ -184,10 +169,6 @@ fun SettingsScreen(vm: AppModel, onBack: () -> Unit, embedded: Boolean = false) 
                         AlertDialog(
                             onDismissRequest = { confirming = false },
                             title = { Text(l10n(MessageKeys.SETTINGS_FORGET)) },
-                            // Asking a question, not promising an outcome: another
-                            // connection may reach the same machines, so "they will
-                            // become unreachable" would be a claim this screen cannot
-                            // make.
                             text = { Text(l10n(MessageKeys.SETTINGS_FORGET_CONFIRM)) },
                             confirmButton = {
                                 TextButton(onClick = {
@@ -208,10 +189,6 @@ fun SettingsScreen(vm: AppModel, onBack: () -> Unit, embedded: Boolean = false) 
             item { HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp)) }
             item { SectionHeader(l10n(MessageKeys.SETTINGS_ABOUT)) }
             item {
-                // Three plain rows, the way a page about the build reads: what this
-                // app is, what it speaks, and what this phone calls itself. Nothing
-                // is boxed, because none of it is a list — and the version number is
-                // the update check, without a button saying so.
                 Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                     VersionRow(
                         label = l10n(MessageKeys.SETTINGS_VERSION),
@@ -235,14 +212,6 @@ fun SettingsScreen(vm: AppModel, onBack: () -> Unit, embedded: Boolean = false) 
     }
 }
 
-/**
- * The version line of "about this build", which is also the update check.
- *
- * Short outcomes ("checking…", "up to date") live on the same line between the
- * label and the version without shifting the rows beneath it. An available update
- * highlights the new version on the right, and detailed store instructions only
- * appear below when there is an update to act on.
- */
 @Composable
 private fun VersionRow(
     label: String,
@@ -314,11 +283,6 @@ private fun VersionRow(
     }
 }
 
-/**
- * One line of "about this build": what it is on the left, what it is on the right,
- * and — where there is something a person can do with the value — the whole row is
- * what they tap. No button, because the value is the thing.
- */
 @Composable
 private fun AboutRow(label: String, value: String, onValue: (() -> Unit)? = null) {
     Row(
@@ -345,7 +309,6 @@ private fun AboutRow(label: String, value: String, onValue: (() -> Unit)? = null
     }
 }
 
-/** How long the "copied" line stays: a glance, not a paragraph. */
 private const val CopiedNoticeMs = 1_200L
 
 @Composable
@@ -358,16 +321,6 @@ private fun SectionHeader(title: String) {
     )
 }
 
-/**
- * One connection: what it is, what it is called, and the way to forget it —
- * with the two things a person reads on the left, stacked and the same size,
- * and the one thing a person must not hit by accident at the far right. The
- * block is its own surface, so two connections never read as one list.
- *
- * A connection that will not answer gains one more thing, just left of the way
- * out: copying a report about it. It appears while the trouble lasts and is gone
- * when the connection answers again — no badge, no banner, nothing to dismiss.
- */
 @Composable
 private fun ConnectionRow(
     address: String,
@@ -446,7 +399,6 @@ private fun ConnectionRow(
     }
 }
 
-/** A line of a connection that is also a thing to take away. */
 @Composable
 private fun CopyableLine(value: String, color: Color, onCopy: (String) -> Unit) {
     Text(

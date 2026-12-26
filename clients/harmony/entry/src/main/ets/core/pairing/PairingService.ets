@@ -1,6 +1,3 @@
-// Redeem once, persist the credential and stage, then resume activation until admitted or finally refused.
-// Ambiguous redeem retries retain the same password and device name in memory.
-
 import { util } from '@kit.ArkTS';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { Identity, ServerPin } from '../model/Models';
@@ -18,12 +15,6 @@ import { StagedSetup, StagedSetupStore } from './StagedSetup';
 const LOG_DOMAIN: number = 0x0000;
 const LOG_TAG: string = 'RemoteEverything';
 
-/**
- * Every pairing failure becomes a resource key for a screen, and the reason it
- * happened goes no further — so the reason goes to the log, where a diagnosis of
- * "the client's own error" can be answered with the actual failing step and its
- * detail.
- */
 function noteFailure(step: string, error: Object): void {
   let detail: string = '';
   if (error instanceof CredentialError) {
@@ -37,7 +28,6 @@ function noteFailure(step: string, error: Object): void {
   hilog.error(LOG_DOMAIN, LOG_TAG, `pairing failed at ${step}: ${detail}`);
 }
 
-/** How a pairing attempt concluded, before any screen state is made of it. */
 export enum PairingVerdict {
   Activated = 'activated',
   WaitingApproval = 'waitingApproval',
@@ -66,7 +56,6 @@ export class PairingResult {
   }
 }
 
-/** The one-time credential password: 32 random bytes, base64url, 43 characters. */
 function newCredentialPassword(): string {
   const bytes: Uint8Array = randomBytes(32);
   let text: string = '';
@@ -75,8 +64,6 @@ function newCredentialPassword(): string {
   } finally {
     bytes.fill(0);
   }
-  // The server's own pattern is `[A-Za-z0-9_-]{20,64}`, and base64url never carries
-  // padding, so this is exactly what it expects.
   return text.replace(/=+$/, '');
 }
 
@@ -119,11 +106,6 @@ export class PairingService {
     this.identities = identities;
   }
 
-  /**
-   * Redeems an invitation and asks to be admitted for its node. A 202 is not a
-   * failure: it means the credential is real and the operator has not approved this
-   * device yet, and the caller keeps asking.
-   */
   async pair(setup: SetupUri, deviceName: string): Promise<PairingResult> {
     const invitationKey: string = `${setup.origin}|${setup.invitation}`;
     if (this.currentInvitation !== invitationKey) { this.cancelPending(); this.currentInvitation = invitationKey; }
@@ -134,12 +116,7 @@ export class PairingService {
     if (trimmedName.length === 0) {
       return PairingResult.failed(MessageKeys.PAIR_DEVICE_NAME_REQUIRED);
     }
-    // A pairing whose redeem succeeded but whose activation did not is not
-    // redeemed again: the invitation is spent, and finishing what the vault
-    // already holds is what resume does. A staged setup for this origin is
-    // therefore resumed, not paired over — unless its pending window has
-    // closed, in which case it is dropped and the gateway's own answer to a
-    // spent invitation is what the user sees.
+    // Redemption consumes the invitation. Retry activation with the staged credential.
     const stagedBefore: StagedSetup | null = this.transaction.read(setup.origin);
     if (stagedBefore !== null && stagedBefore.origin === setup.origin) {
       if (!stagedBefore.expired) {
@@ -176,9 +153,6 @@ export class PairingService {
       return PairingResult.failed(MessageKeys.ERROR_CLIENT);
     }
     this.attempts.delete(setup.origin);
-    // The window is the gateway's own, resolved once: the answer was accepted only
-    // because its expiry was an RFC 3339 instant, and here it becomes the epoch
-    // the staged file compares against.
     const staged: StagedSetup = new StagedSetup(setup.origin, setup.node, setup.nodeName, answer.deviceName,
       stored.fingerprint, storageKey, rfc3339EpochMs(answer.pendingExpiresAt), setup.serverPin);
     this.transaction.stage(staged);
@@ -187,15 +161,11 @@ export class PairingService {
       await this.client.connect(setup.origin, setup.serverPin, staged.credentialRef);
     } catch (error) {
       noteFailure('connect', error);
-      // A network that is down is not a verdict: the invitation is spent but the
-      // staged pairing is not, and a later resume (a relaunch or the retry button)
-      // asks again with the same credential.
       return PairingResult.waiting(MessageKeys.forFailure(error));
     }
     return await this.activate(setup.origin, setup.node, setup.nodeName, setup.serverPin, staged);
   }
 
-  /** Asks again for the activation a staged pairing is waiting on. */
   async resume(staged: StagedSetup, serverPin: ServerPin | null): Promise<PairingResult> {
     if (staged.expired) {
       await this.transaction.discard(staged.origin);
@@ -258,15 +228,10 @@ export class PairingService {
       if (failure.code === ErrorCode.InvitationDenied || failure.code === ErrorCode.InvitationExpired ||
         failure.code === ErrorCode.Unauthorized || failure.code === ErrorCode.ActivationFailed ||
         failure.code === ErrorCode.PairingFailed) {
-        // The invitation is spent and the activation is refused for good: nothing
-        // was promoted, so nothing stays behind.
         await this.transaction.discard(origin);
         this.client.release(origin);
         return PairingResult.failed(MessageKeys.forError(failure.code));
       }
-      // Any other refusal is not a verdict — a gateway that was not ready, a node
-      // not added yet — so the staged pairing stays for the retry that a later
-      // resume makes.
       return PairingResult.waiting(failure.code === null
         ? MessageKeys.ERROR_NETWORK : MessageKeys.forError(failure.code));
     }
@@ -279,12 +244,6 @@ export class PairingService {
     return PairingResult.activated();
   }
 
-  /**
-   * Promotion: the identity is written and the stage is cleared. What is written is
-   * what pairing established and nothing more: the origin, the name this device was
-   * paired under, the certificate's fingerprint, the reference to it, and the pin of a
-   * gateway that signs its own certificate.
-   */
   private promote(staged: StagedSetup, nodeName: string, serverPin: ServerPin | null, keyUri: string): Identity {
     const identity: Identity = new Identity(staged.origin, staged.deviceName,
       staged.certificateFingerprint, keyUri, serverPin, Date.now());

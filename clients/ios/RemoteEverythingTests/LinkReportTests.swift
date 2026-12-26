@@ -1,10 +1,7 @@
 import XCTest
 @testable import RemoteEverything
 
-/// What a connection that will not answer is reported to be failing at, and what
-/// the report says about it. Asserted across all platforms against the same rules.
 final class LinkReportTests: XCTestCase {
-
     private let say: (String, String?) -> String = { key, arg in
         if let arg { return "\(key)=\(arg)" } else { return key }
     }
@@ -26,14 +23,9 @@ final class LinkReportTests: XCTestCase {
             machines: machines,
             trouble: trouble,
             attempts: attempts,
-            // Rounded, not truncated: a Date keeps an interval against 2001, so the
-            // milliseconds this test builds cross two conversions, and 50 ms comes
-            // back a hair under itself.
             time: { at in "T\(Int((at.timeIntervalSince1970 * 1000).rounded()))" }
         )
     }
-
-    // MARK: - Classification
 
     func testARefusalFromTheWireKeepsItsCodeAndStatus() {
         let failure = classifyFailure(ClientError(.unauthorized, httpStatus: 401), offline: false)
@@ -70,8 +62,6 @@ final class LinkReportTests: XCTestCase {
         let failure = classifyFailure(UnreadableAnswer("HTTP 502 without a refusal this client can read"), offline: false)
         XCTAssertEqual(failure.kind, .badAnswer)
     }
-
-    // MARK: - The Report
 
     func testTheReportCarriesTheConnectionTheCauseAndTheRunOfFailures() {
         let trouble = LinkTrouble(

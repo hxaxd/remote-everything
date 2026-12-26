@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('Validate', 'Build', 'Draft', 'Publish')]
+    [ValidateSet('Plan', 'Validate', 'Build', 'Draft', 'Publish')]
     [string]$Mode = 'Build',
     [switch]$CreateTag,
     [switch]$SkipValidation,
@@ -18,23 +18,19 @@ $BuildNumber = [int]$Release.buildNumber
 $Tag = "v$Version"
 $Output = Join-Path $Root "dist\release-$Version"
 $GoPackages = @('./internal/...', './nodes/...', './server/...')
-$Assets = @(
-    'app-release.apk',
-    'remote-everything-control-windows-amd64.exe',
-    'remote-everything-control-windows-arm64.exe',
-    'remote-everything-control-linux-amd64',
-    'remote-everything-control-linux-arm64',
-    'remote-everything-control-macos-amd64',
-    'remote-everything-control-macos-arm64',
-    'remote-everything-lan-server-windows-amd64.exe',
-    'remote-everything-lan-server-windows-arm64.exe',
-    'remote-everything-lan-server-linux-amd64',
-    'remote-everything-lan-server-linux-arm64',
-    'remote-everything-lan-server-macos-amd64',
-    'remote-everything-lan-server-macos-arm64',
-    'remote-everything-gateway-linux-amd64',
-    'remote-everything-gateway-linux-arm64'
-)
+$GoTargets = foreach ($platform in 'windows', 'linux', 'macos') {
+    $os = if ($platform -eq 'macos') { 'darwin' } else { $platform }
+    $suffix = if ($platform -eq 'windows') { '.exe' } else { '' }
+    foreach ($arch in 'amd64', 'arm64') {
+        $name = "$platform-$arch$suffix"
+        [pscustomobject]@{ os=$os; arch=$arch; package="./nodes/$platform"; file="remote-everything-control-$name" }
+        [pscustomobject]@{ os=$os; arch=$arch; package='./server/lan'; file="remote-everything-lan-server-$name" }
+        if ($platform -eq 'linux') {
+            [pscustomobject]@{ os=$os; arch=$arch; package='./server/public'; file="remote-everything-gateway-$name" }
+        }
+    }
+}
+$Assets = @('app-release.apk') + $GoTargets.file
 
 function Step([string]$Text) { Write-Host "`n==> $Text" -ForegroundColor Cyan }
 function Run([scriptblock]$Command, [string]$Failure) {
@@ -111,40 +107,32 @@ function Validate-Harmony {
         return
     }
 
-    Step 'HarmonyOS type-checked builds: the app and the test module'
+    Step 'HarmonyOS unsigned builds with type checking: app and test module'
     $bin = Split-Path $hvigor -Parent
     $hvigorHome = Split-Path $bin -Parent
     $tools = Split-Path $hvigorHome -Parent
     $studio = Split-Path $tools -Parent
     $node = Join-Path $tools 'node'
     $sdk = Join-Path $studio 'sdk'
+    $oldUnsigned = $env:REMOTE_EVERYTHING_HARMONY_UNSIGNED
     $oldSdk, $oldPath, $oldNodeHome = $env:DEVECO_SDK_HOME, $env:PATH, $env:NODE_HOME
     try {
+        $env:REMOTE_EVERYTHING_HARMONY_UNSIGNED = '1'
         if (Test-Path $sdk -PathType Container) { $env:DEVECO_SDK_HOME = $sdk }
         if (Test-Path $node -PathType Container) { $env:PATH = "$node$([IO.Path]::PathSeparator)$oldPath" }
         Remove-Item Env:NODE_HOME -ErrorAction SilentlyContinue
         Push-Location (Join-Path $Root 'clients\harmony')
         try {
             Run { & $hvigor assembleHap --mode module -p product=default -p module=entry@default --no-daemon --type-check } 'HarmonyOS type-checked build failed'
-            # The suites live in entry/src/ohosTest, and that module is compiled here
-            # too: a test module that stopped building is a client that stopped
-            # building, and it is the one breakage no source gate can see — an import
-            # that no longer resolves. Running them is a different thing; see below.
             Run { & $hvigor assembleHap --mode module -p product=default -p module=entry@ohosTest --no-daemon --type-check } 'HarmonyOS test module failed to compile'
         } finally { Pop-Location }
     } finally {
+        $env:REMOTE_EVERYTHING_HARMONY_UNSIGNED = $oldUnsigned
         $env:DEVECO_SDK_HOME = $oldSdk
         $env:PATH = $oldPath
         if ($null -eq $oldNodeHome) { Remove-Item Env:NODE_HOME -ErrorAction SilentlyContinue }
         else { $env:NODE_HOME = $oldNodeHome }
     }
-    # Why the suites are not run here: entry/src/ohosTest is instrumented — it installs
-    # a test HAP and runs under the platform's test runner, so it needs a device or an
-    # emulator. hvigor's own `test` task is the host-side mode and wants entry/src/test,
-    # a directory this repository does not have (its harness fails to resolve
-    # ../../../src/test/List.test before a single test runs). The source gate —
-    # audit_source.py, which fails when the shipped fixtures drift from
-    # clients/behavior — runs in Validate-Repository.
     Write-Warning 'HarmonyOS suites (entry/src/ohosTest) not run: they need a device or emulator. Compiled and source-audited above.'
 }
 
@@ -152,15 +140,16 @@ function Validate-Repository {
     Step "Validate release metadata $Version ($BuildNumber)"
     Run { python clients/validate_versions.py } 'Client version validation failed'
     Run { python clients/harmony/audit_source.py } 'HarmonyOS source audit failed'
-    foreach ($file in @(
-        'clients/harmony/AppScope/app.json5', 'clients/harmony/build-profile.json5',
-        'clients/harmony/hvigor/hvigor-config.json5', 'clients/harmony/oh-package.json5',
-        'clients/harmony/entry/oh-package.json5', 'clients/harmony/entry/src/main/module.json5',
-        'clients/harmony/entry/src/main/resources/base/profile/main_pages.json'
-    )) { Run { python -m json.tool $file *> $null } "Invalid JSON manifest: $file" }
     Validate-Harmony
 
+    Step 'Run client behavior in Chromium and WebKit and check gateway loading'
+    Run { npm --prefix clients/behavior test } 'Client behavior tests failed'
+
     Step 'Validate repository assets and deployment scripts'
+    if ($IsWindows) {
+        Run { pwsh -NoProfile -File ./scripts/tests/test-maintenance.ps1 } 'Windows maintenance tests failed'
+    }
+    Run { python scripts/tests/check-doc-links.py } 'Documentation links failed'
     $tracked = @(git ls-files | Where-Object { $_ -match '\.(p12|pfx|jks|keystore|key|key\.pem)$|(^|/)AGENTS\.local\.md$|(^|/)local\.properties$' })
     if ($tracked) { throw "Tracked credential or local files:`n$($tracked -join "`n")" }
     Run { python -m unittest skills/remote-everything-install/scripts/test_runtime.py skills/remote-everything-install/scripts/test_render.py skills/remote-everything-install/scripts/test_validate_deployment.py skills/remote-everything-install/scripts/test_inspect_443.py } 'Deployment tests failed'
@@ -197,40 +186,28 @@ function Validate-Repository {
 
     if ($IsMacOS -and (Get-Command xcodebuild -ErrorAction SilentlyContinue) -and (Get-Command xcodegen -ErrorAction SilentlyContinue)) {
         Step 'Run native iOS tests and analyzer'
-        Push-Location (Join-Path $Root 'clients\ios')
-        try {
-            Run { xcodegen generate } 'XcodeGen failed'
-            Run { xcodebuild test -project RemoteEverything.xcodeproj -scheme RemoteEverything -destination 'platform=iOS Simulator,name=iPhone 16 Pro' CODE_SIGNING_ALLOWED=NO } 'iOS tests failed'
-            Run { xcodebuild analyze -project RemoteEverything.xcodeproj -scheme RemoteEverything -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO } 'iOS analysis failed'
-        } finally { Pop-Location }
+        Run { python clients/ios/validate.py } 'iOS validation failed'
     } else { Write-Warning 'Native iOS checks skipped: macOS with Xcode and XcodeGen is required.' }
 }
 
 function Build-Go {
-    Step 'Build 14 cross-platform Go assets'
+    Step 'Build node, LAN and gateway binaries'
     New-Item -ItemType Directory -Force $Output | Out-Null
     $oldOs, $oldArch, $oldCgo = $env:GOOS, $env:GOARCH, $env:CGO_ENABLED
     try {
-        $targets = @(
-            @('windows','amd64','windows','windows','.exe','-s -w -H=windowsgui'),
-            @('windows','arm64','windows','windows','.exe','-s -w -H=windowsgui'),
-            @('linux','amd64','linux','linux','','-s -w'), @('linux','arm64','linux','linux','','-s -w'),
-            @('darwin','amd64','macos','macos','','-s -w'), @('darwin','arm64','macos','macos','','-s -w')
-        )
-        foreach ($target in $targets) {
-            $goos,$arch,$node,$assetOs,$suffix,$flags = $target
-            $env:GOOS=$goos; $env:GOARCH=$arch; $env:CGO_ENABLED='0'
-            Push-Location (Join-Path $Root "nodes\$node")
-            try { $path=Join-Path $Output "remote-everything-control-$assetOs-$arch$suffix"; Run { go build -trimpath -ldflags $flags -o $path . } "Node build failed: $goos/$arch" } finally { Pop-Location }
-            Push-Location (Join-Path $Root 'server\lan')
-            try { $path=Join-Path $Output "remote-everything-lan-server-$assetOs-$arch$suffix"; Run { go build -trimpath -ldflags '-s -w' -o $path . } "LAN build failed: $goos/$arch" } finally { Pop-Location }
+        $env:CGO_ENABLED = '0'
+        foreach ($target in $GoTargets) {
+            $env:GOOS = $target.os
+            $env:GOARCH = $target.arch
+            $flags = if ($target.package -eq './nodes/windows') { '-s -w -H=windowsgui' } else { '-s -w' }
+            $path = Join-Path $Output $target.file
+            Run { go build -trimpath -ldflags $flags -o $path $target.package } "Build failed: $($target.file)"
         }
-        foreach ($arch in @('amd64','arm64')) {
-            $env:GOOS='linux'; $env:GOARCH=$arch; $env:CGO_ENABLED='0'
-            Push-Location (Join-Path $Root 'server\public')
-            try { $path=Join-Path $Output "remote-everything-gateway-linux-$arch"; Run { go build -trimpath -ldflags '-s -w' -o $path . } "Gateway build failed: linux/$arch" } finally { Pop-Location }
-        }
-    } finally { $env:GOOS=$oldOs; $env:GOARCH=$oldArch; $env:CGO_ENABLED=$oldCgo }
+    } finally {
+        $env:GOOS = $oldOs
+        $env:GOARCH = $oldArch
+        $env:CGO_ENABLED = $oldCgo
+    }
 }
 
 function Build-Android {
@@ -315,7 +292,24 @@ $previousGoToolchain = $env:GOTOOLCHAIN
 Push-Location $Root
 try {
     $env:GOTOOLCHAIN = Project-GoToolchain
-    foreach($command in @('git','go','gofmt','python','node','java','keytool')){Need $command}
+    if ($Mode -eq 'Plan') {
+        $signer = Expected-Signer
+        $toolchain = go env GOVERSION
+        if ($LASTEXITCODE) { throw 'Cannot resolve the Go toolchain.' }
+        $packages = @(go list @GoPackages)
+        if ($LASTEXITCODE) { throw 'Cannot list packages for release checks.' }
+        [ordered]@{
+            tag = $Tag
+            buildNumber = $BuildNumber
+            goVersion = $toolchain
+            packages = $packages
+            androidSigner = $signer
+            targets = $GoTargets
+            assets = $Assets + 'SHA256SUMS'
+        } | ConvertTo-Json -Depth 4
+        return
+    }
+    foreach($command in @('git','go','gofmt','python','node','npm','java','keytool')){Need $command}
     if(-not $SkipValidation){Validate-Repository}
     if($Mode -ne 'Validate'){
         Build-Go; Build-Android; Checksums

@@ -11,11 +11,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.remoteeverything.app.R
 
-/**
- * Builds error view overlays when web loading fails or credentials are lost.
- */
 object WebErrorView {
-
     fun create(
         context: Context,
         message: String,

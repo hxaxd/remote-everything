@@ -1,7 +1,3 @@
-# Recover one Windows node's tunnel, using its validated runtime component.
-# Example: ./scripts/recover-frp-tunnel.ps1 -InstallationId HEX64
-#   -RuntimePath C:/deployment/.runtime/runtime.json -ComponentId frpc
-#   -ServerAlias server -TunnelProbe http://127.0.0.1:PORT/__remote_everything/apps
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
@@ -23,8 +19,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib/windows-process.ps1')
 
-# Validate before stopping any task or process. All local identities and paths
-# come from the selected component; the installation ID must agree with it.
+# Verify the selected installation before stopping any tasks or processes.
 if (-not $IsWindows) { throw 'This recovery script requires Windows.' }
 & $Python (Join-Path $PSScriptRoot '../skills/remote-everything-install/scripts/runtime.py') validate $RuntimePath
 if ($LASTEXITCODE -ne 0) { throw 'Invalid runtime record.' }

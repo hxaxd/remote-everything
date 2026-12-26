@@ -1,5 +1,3 @@
-// Window size measurement and dark mode resolution for HarmonyOS.
-
 import { common, ConfigurationConstant } from '@kit.AbilityKit';
 import { display, window } from '@kit.ArkUI';
 import { Appearance } from '../core/model/Models';
@@ -16,12 +14,6 @@ export class WindowLayout {
       });
     }).catch(() => {});
   }
-  /**
-   * Watches the window: a window width of 840 vp or more is a screen with room for two
-   * columns, and a foldable unfolding is a size change rather than a new screen. The
-   * short side still drives the UI scale, and it is measured synchronously first — the
-   * first frame must already come out at the right size.
-   */
   static listenWindowSize(context: Context | undefined, onWideChange: (wide: boolean, shortSideVp: number) => void): void {
     if (context === undefined) {
       return;
@@ -37,14 +29,12 @@ export class WindowLayout {
       const screen: display.Display = display.getDefaultDisplaySync();
       report(screen.width, screen.height, screen.densityPixels);
     } catch (error) {
-      // The window measure below answers when the display cannot.
     }
     const measure = (size: window.Size): void => {
       try {
         const density: number = display.getDefaultDisplaySync().densityPixels;
         report(size.width, size.height, density);
       } catch (error) {
-        // Leave layout as is
       }
     };
     let pending: Promise<window.Window>;
@@ -57,10 +47,8 @@ export class WindowLayout {
       try {
         host.on('windowSizeChange', measure);
       } catch (error) {
-        // The synchronous measure above stands.
       }
     }).catch(() => {
-      // Ignore
     });
   }
 
@@ -82,11 +70,6 @@ export class WindowLayout {
     return systemDark;
   }
 
-  /**
-   * The web host's screen, and the only screen that leaves the app's own chrome
-   * behind: a page is shown with no system bars over it, and the bars come back when
-   * the host is left. Everything else in the app keeps them.
-   */
   static applyFullscreen(context: Context | undefined, enabled: boolean): void {
     if (context === undefined) {
       return;
@@ -95,23 +78,15 @@ export class WindowLayout {
       try {
         host.setWindowLayoutFullScreen(enabled);
       } catch (error) {
-        // A window that refuses the layout keeps the bars it has.
       }
       try {
         host.setWindowSystemBarEnable(enabled ? [] : ['status', 'navigation']);
       } catch (error) {
-        // Same: the layout is worth having even if a bar stays.
       }
     }).catch(() => {
-      // No window to ask.
     });
   }
 
-  /**
-   * An application's own choice of orientation, and only while it is open: the host
-   * asks for it on the way in and gives the screen back to the system on the way out
-   * (ui-contract §6, revised). Nothing else in the app locks an orientation.
-   */
   static applyOrientation(context: Context | undefined, orientation: WebOrientation): void {
     if (context === undefined) {
       return;
@@ -125,10 +100,9 @@ export class WindowLayout {
       try {
         host.setPreferredOrientation(wanted);
       } catch (error) {
-        // Split screen and freeform windows ignore a preference: nothing to do.
+        // Freeform and split-screen windows may ignore the requested orientation.
       }
     }).catch(() => {
-      // No window to ask.
     });
   }
 
@@ -141,7 +115,6 @@ export class WindowLayout {
           : ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET;
       context.getApplicationContext().setColorMode(mode);
     } catch (error) {
-      // Ignore
     }
   }
 }

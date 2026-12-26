@@ -12,14 +12,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * What a connection that will not answer is reported to be failing at, and what
- * the report says about it. The report is the one thing a person sends to
- * somebody else, so it is worth asserting on rather than eyeballing.
- */
 class LinkReportTest {
-
-    /** The keys themselves, so the test is about wiring and not about wording. */
     private val say: (String, String?) -> String = { key, arg -> if (arg == null) key else "$key=$arg" }
 
     private fun input(trouble: LinkTrouble, attempts: List<LinkAttempt> = emptyList()) = LinkReportInput(
@@ -35,8 +28,6 @@ class LinkReportTest {
         attempts = attempts,
         time = { at -> "T$at" },
     )
-
-    // --- classification -------------------------------------------------------
 
     @Test
     fun `a refusal from the wire keeps its code and status`() {
@@ -73,8 +64,6 @@ class LinkReportTest {
             classifyFailure(UnreadableAnswer("HTTP 502 without a refusal this client can read"), offline = false).kind,
         )
     }
-
-    // --- the report -----------------------------------------------------------
 
     @Test
     fun `the report carries the connection, the cause, and the run of failures`() {

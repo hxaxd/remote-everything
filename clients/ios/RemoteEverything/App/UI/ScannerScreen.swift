@@ -2,24 +2,7 @@ import AVFoundation
 import SwiftUI
 import UIKit
 
-/// Reading the invitation out of a QR code. The code carries the same URI the
-/// paste field accepts, and it goes through the same parser.
-///
-/// Why this platform difference is not a choice (clients/README.md — the
-/// scanner is one of the three sanctioned platform divergences): iOS ships no
-/// system scanning API the other two can lean on. Android and Harmony can
-/// inline a preview or a system scan into PairScreen; here the camera is a
-/// hand-built AVCaptureSession that must ask for camera permission, answer its
-/// refusal, and run only while its view is on screen. The divergence ends at
-/// the shell: what the scanner yields is the same invitation string, parsed by
-/// the same strict SetupURI, and nothing else in the app knows a scanner exists.
-///
-/// The shell itself is the one the other clients show: the whole window is the
-/// camera, with the way out on one side, the name in the middle, and the light
-/// on the other. No navigation chrome, no frame, and no sentence — the picture
-/// is the instruction.
 struct ScannerScreen: View {
-
     let onCode: (String) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -39,9 +22,6 @@ struct ScannerScreen: View {
         }
         .statusBarHidden(true)
         .onAppear {
-            // The code is read in the hand it is held in: the scanner stands up,
-            // whatever the phone was doing a moment ago, and goes back to the
-            // system's own choice when it closes.
             OrientationLock.shared.apply(.portrait)
             requestAccess()
         }
@@ -114,9 +94,7 @@ struct ScannerScreen: View {
     }
 }
 
-/// The light, as the view holds it: the screen asks, the view answers.
 final class ScannerController: ObservableObject {
-
     @Published private(set) var torchAvailable = false
     @Published private(set) var torchOn = false
 
@@ -140,11 +118,7 @@ final class ScannerController: ObservableObject {
     }
 }
 
-/// The camera view. It is a plain UIView so the session's lifetime matches the
-/// view's own: the session starts when the view is on screen and stops when it
-/// is not.
 struct QRCodeScanner: UIViewRepresentable {
-
     let onCode: (String) -> Void
     let controller: ScannerController
 
@@ -161,7 +135,6 @@ struct QRCodeScanner: UIViewRepresentable {
 }
 
 final class QRScannerView: UIView, AVCaptureMetadataOutputObjectsDelegate {
-
     var onCode: ((String) -> Void)?
 
     private let session = AVCaptureSession()

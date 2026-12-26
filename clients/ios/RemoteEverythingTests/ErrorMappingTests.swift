@@ -1,10 +1,7 @@
 import XCTest
 @testable import RemoteEverything
 
-/// The code → copy mapping of ui-contract §3, and the pieces around it: every
-/// code has a place to be said, and nothing is matched by its prose.
 final class ErrorMappingTests: XCTestCase {
-
     func testEveryCodeHasCopy() {
         for code in ErrorCode.allCases {
             let key = ErrorText.key(for: code)

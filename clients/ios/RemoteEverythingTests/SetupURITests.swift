@@ -1,10 +1,7 @@
 import XCTest
 @testable import RemoteEverything
 
-/// The invitation parser is a boundary: what it accepts is what the client will
-/// act on, so the tests here are mostly refusals.
 final class SetupURITests: XCTestCase {
-
     private let nodeID = String(repeating: "ab", count: 32)
     private let invitation = String(repeating: "A", count: 43)
     private let fingerprint = String(repeating: "cd", count: 32)
@@ -76,8 +73,6 @@ final class SetupURITests: XCTestCase {
         let parsed = try SetupURI.parse(uri(query))
         XCTAssertEqual(parsed.origin, "https://192.168.1.4:8443")
     }
-
-    // MARK: - IPv6 origins (bracketed hosts)
 
     func testAcceptsABracketedIPv6Host() throws {
         let query = "node=\(nodeID)&node_name=Desk&origin=https://[::1]&invitation=\(invitation)"

@@ -1,17 +1,3 @@
-// The security half of a session, split out of the transport so the connection
-// mechanics and the trust decision do not share one file: what makes a connection
-// to one gateway safe to speak to, and the reading of the certificate that decision
-// needs.
-//
-// Server certificates:
-//   * a gateway that signs its own certificate (a LAN entrance) is verified against
-//     the pin its invitation carried: the public key the platform pins, and this
-//     client's own check of the public key or the certificate fingerprint. Nothing
-//     else is accepted, and there is no way to continue past a mismatch.
-//   * a gateway with a domain uses the platform's own verification, and carries no
-//     pin: its certificate is renewed by whoever signs it, and pinning a CA is how a
-//     client locks itself out.
-
 import { rcp } from '@kit.RemoteCommunicationKit';
 import { util } from '@kit.ArkTS';
 import { hilog } from '@kit.PerformanceAnalysisKit';
@@ -22,10 +8,8 @@ import { certificateMatchesPin } from './Pinning';
 const LOG_DOMAIN: number = 0x0000;
 const LOG_TAG: string = 'RemoteEverything';
 
-/** The reason of the most recent refused pin, so a diagnostic report can say why. */
 let lastPinReason: string | null = null;
 
-/** The reason a pin was last refused, or null when none has been this run. */
 export function lastPinFailureReason(): string | null {
   return lastPinReason;
 }
@@ -50,11 +34,6 @@ function pemToDer(pem: string): Uint8Array | null {
   }
 }
 
-/**
- * A pinned gateway's certificate, checked against what its invitation said. The
- * decision itself lives in core/api/Pinning so the API plane and the WebView
- * cannot disagree about it.
- */
 function pinDecision(chainPem: string[], pin: ServerPin, host?: string): PinnedDecision {
   if (chainPem.length === 0) {
     return { accepted: false, reason: 'the gateway presented no certificate' };
@@ -69,9 +48,7 @@ function pinDecision(chainPem: string[], pin: ServerPin, host?: string): PinnedD
   return { accepted: false, reason: 'the gateway presents a certificate this device was not told to expect' };
 }
 
-/** The platform's own validity strings are UTC stamps, but the width is not a given:
- * some builds say `YYYYMMDDHHMMSSZ`, others `YYMMDDHHMMSSZ`. What sorts correctly in
- * both cases is the digits alone, with a two-digit year grown to four. */
+// Platform builds return either a two-digit or a four-digit UTC year.
 function stampDigits(value: string): string {
   let digits: string = '';
   for (let index: number = 0; index < value.length; index += 1) {
@@ -97,14 +74,12 @@ function withinValidity(notBefore: string, notAfter: string): boolean {
   const from: string = stampDigits(notBefore);
   const to: string = stampDigits(notAfter);
   if (from.length === 0 || to.length === 0) {
-    // The platform's answer was unreadable; the pin is the security decision and it stands.
     return true;
   }
   const now: string = stampDigits(utcStampNow());
   return now >= from && now <= to;
 }
 
-/** The security of a request that arrives with no credential: the release manifest, or a pairing. */
 export function anonymousSecurity(pin: ServerPin | null, host?: string): rcp.SecurityConfiguration {
   if (pin === null) {
     const plain: rcp.SecurityConfiguration = { remoteValidation: 'system' };
@@ -113,20 +88,9 @@ export function anonymousSecurity(pin: ServerPin | null, host?: string): rcp.Sec
   return pinnedSecurity(pin, host);
 }
 
-/**
- * A self-signed gateway's security: one gate, this client's own validation, which
- * accepts the key the invitation named or the certificate's fingerprint. The
- * platform's own public-key pinning is deliberately not stacked on top of it — rcp
- * applies its pins inside the handshake, before any callback, and a self-signed
- * chain dies there with "peer certificate not OK" (rcp 1007900060) instead of ever
- * reaching the decision this client was asked to make.
- */
 export function pinnedSecurity(pin: ServerPin, host?: string): rcp.SecurityConfiguration {
   const validate: rcp.ValidationCallback = (context: rcp.ValidationContext): boolean => {
     if (!pinDecision(context.pemCerts, pin, host).accepted) {
-      // The refusal is only as good as its reason: a pairing that fails says "no"
-      // without saying why, to the log and to nobody else. The reason is kept so
-      // the next thing a person reads — the diagnostic report — can say it.
       const reason: string = pinDecision(context.pemCerts, pin, host).reason;
       lastPinReason = reason;
       hilog.error(LOG_DOMAIN, LOG_TAG,
@@ -144,7 +108,6 @@ export function pinnedSecurity(pin: ServerPin, host?: string): rcp.SecurityConfi
       notAfter = context.x509Certs[0].getNotAfterTime();
       within = withinValidity(notBefore, notAfter);
     } catch (error) {
-      // The window could not be read; the pin still stands.
       within = true;
     }
     if (!within) {

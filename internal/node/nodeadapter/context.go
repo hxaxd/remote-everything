@@ -3,90 +3,44 @@ package nodeadapter
 import (
 	"net/http"
 	"strings"
-	"sync"
+
+	"github.com/dop251/goja"
 )
 
-// State is a key-value store shared across hooks for one app instance.
-// OnStart writes; OnRequest/OnResponse/OnStop read.
-type State struct {
-	m  map[string]string
-	mu sync.RWMutex
+func (a *Adapter) stateObject() *goja.Object {
+	obj := a.vm.NewObject()
+	obj.Set("get", func(key string) string { return a.state[key] })
+	obj.Set("set", func(key, value string) { a.state[key] = value })
+	return obj
 }
 
-func newState() *State {
-	return &State{m: make(map[string]string)}
+func (a *Adapter) reqObject(req *http.Request) *goja.Object {
+	obj := a.vm.NewObject()
+	obj.Set("setQuery", func(key, value string) {
+		q := req.URL.Query()
+		q.Set(key, value)
+		req.URL.RawQuery = q.Encode()
+	})
+	obj.Set("setHeader", func(key, value string) {
+		// Go sends the upstream Host from Request.Host, independently of Header.
+		if strings.EqualFold(key, "Host") {
+			req.Host = value
+			return
+		}
+		req.Header.Set(key, value)
+	})
+	obj.Set("delHeader", req.Header.Del)
+	obj.Set("getHeader", req.Header.Get)
+	obj.Set("getQuery", func(key string) string { return req.URL.Query().Get(key) })
+	obj.Set("getPath", func() string { return req.URL.Path })
+	return obj
 }
 
-func (s *State) Get(key string) string {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.m[key]
-}
-
-func (s *State) Set(key, val string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.m[key] = val
-}
-
-// jsReq wraps *http.Request for OnRequest, exposing only query/header mutation.
-type jsReq struct {
-	r *http.Request
-}
-
-func (j *jsReq) SetQuery(key, val string) {
-	q := j.r.URL.Query()
-	q.Set(key, val)
-	j.r.URL.RawQuery = q.Encode()
-}
-
-func (j *jsReq) SetHeader(key, val string) {
-	// Host is not an ordinary header in Go: it lives on the request itself, and an
-	// adapter that means to change which name an application hears has to change
-	// that. (The node itself preserves the entrance's Host across this hop, which
-	// is what an application comparing Origin against Host needs — and what an
-	// application with a host allow-list rejects. This is how one app asks for the
-	// name it knows instead.)
-	if strings.EqualFold(key, "Host") {
-		j.r.Host = val
-		return
-	}
-	j.r.Header.Set(key, val)
-}
-
-func (j *jsReq) DelHeader(key string) {
-	j.r.Header.Del(key)
-}
-
-func (j *jsReq) GetHeader(key string) string {
-	return j.r.Header.Get(key)
-}
-
-func (j *jsReq) GetQuery(key string) string {
-	return j.r.URL.Query().Get(key)
-}
-
-func (j *jsReq) GetPath() string {
-	return j.r.URL.Path
-}
-
-// jsResp wraps *http.Response for OnResponse, exposing only header/status mutation.
-type jsResp struct {
-	r *http.Response
-}
-
-func (j *jsResp) SetHeader(key, val string) {
-	j.r.Header.Set(key, val)
-}
-
-func (j *jsResp) DelHeader(key string) {
-	j.r.Header.Del(key)
-}
-
-func (j *jsResp) GetHeader(key string) string {
-	return j.r.Header.Get(key)
-}
-
-func (j *jsResp) SetStatus(code int) {
-	j.r.StatusCode = code
+func (a *Adapter) respObject(resp *http.Response) *goja.Object {
+	obj := a.vm.NewObject()
+	obj.Set("setHeader", resp.Header.Set)
+	obj.Set("delHeader", resp.Header.Del)
+	obj.Set("getHeader", resp.Header.Get)
+	obj.Set("setStatus", func(code int) { resp.StatusCode = code })
+	return obj
 }

@@ -1,61 +1,34 @@
 import Foundation
 import Security
 
-// The value types every layer shares. The field names are the ones the other two
-// clients use for the same things, so a reader can hold the three side by side.
-
-/// One pairing result for one gateway origin: the device certificate plus what
-/// the client remembers about that gateway. The wire counterpart is the pairing
-/// response; the certificate itself lives in platform secure storage (Keychain)
-/// and is only ever referenced here by `credentialRef`.
 struct Identity: Codable, Equatable, Identifiable {
-    /// `https://host[:port]` — the origin the invitation carried.
     var origin: String
-    /// The name this device was admitted under.
     var deviceName: String
-    /// SHA-256 of the issued client certificate, 64 lowercase hex digits.
     var certFingerprint: String
-    /// The Keychain account this origin's credential is stored under. Never a key.
     var credentialRef: String
-    /// Present only for a gateway that signs its own certificate (a LAN entrance).
     var serverPin: ServerPin?
     var createdAt: Date
 
     var id: String { origin }
 }
 
-/// The two halves of a self-signed gateway's identity: the certificate
-/// fingerprint it was first seen with, and the public key pin that survives a
-/// renewal that keeps the key.
 struct ServerPin: Codable, Equatable {
     var certFingerprint: String
     var publicKeyPin: String
 }
 
-/// The merged view of one machine: the same node id seen through one or more
-/// gateways. Built in memory from the wire on every refresh — never persisted
-/// and never edited row by row.
 struct Node: Identifiable, Equatable {
-    /// 64 lowercase hex digits.
     var id: String
     var name: String
     var paths: [Path]
 }
 
-/// One gateway's road to a node.
 struct Path: Equatable {
     var origin: String
-    /// nil = not probed yet.
     var reachable: Bool?
     var latencyMs: Int?
-    /// Whether the origin's host is a private address (RFC1918 / link-local). It is
-    /// the *preference*: a path that does not leave the local network is the one to take.
     var isPrivate: Bool
     var lastCheckedAt: Date?
-    /// What the link is *called*, which is not the same question: a gateway may
-    /// declare that it carries this node over its own tunnel even though the phone
-    /// reaches the gateway at home, and a person reading "本地" while their traffic
-    /// crosses the internet is being told the wrong thing.
     var link: LinkKind
 
     init(
@@ -75,13 +48,11 @@ struct Path: Equatable {
     }
 }
 
-/// The two words a link is shown in: a local one, or one over a tunnel.
 enum LinkKind: String, Equatable {
     case local
     case tunnel
 }
 
-/// S1's per-row state machine. `unknown` is the initial transient.
 enum NodeStatus: Equatable {
     case unknown
     case onlineLan
@@ -94,7 +65,6 @@ enum NodeStatus: Equatable {
     }
 }
 
-/// catalog.schema.json's per-application code.
 enum AppState: String, Codable, Equatable {
     case ready
     case starting
@@ -105,8 +75,6 @@ enum AppState: String, Codable, Equatable {
     }
 }
 
-/// What language the app speaks. `system` means: Chinese when the system's first
-/// preferred language is Chinese, English otherwise (ui-contract §2/S5).
 enum Language: String, Codable, CaseIterable, Identifiable {
     case system
     case zh
@@ -114,7 +82,6 @@ enum Language: String, Codable, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    /// The language this setting resolves to right now.
     var resolved: Language {
         switch self {
         case .system: return Language.systemResolved
@@ -136,22 +103,17 @@ enum Language: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-/// The system's own language list, captured before the app applies a choice of
-/// its own. `Locale.preferredLanguages` returns the app's `AppleLanguages`
-/// override once one is written, which is how "follow the system" ended up
-/// meaning "the language I picked last".
+// An app override also changes Locale.preferredLanguages. Capture the system setting first.
 enum SystemLanguage {
     private static var captured: [String] = Locale.preferredLanguages
     static var preferred: [String] { captured }
 
-    /// Drops any override an older build wrote, then reads the system again.
     static func recapture() {
         UserDefaults.standard.removeObject(forKey: "AppleLanguages")
         captured = Locale.preferredLanguages
     }
 }
 
-/// Light or dark, overriding the system when it says so.
 enum Appearance: String, Codable, CaseIterable, Identifiable {
     case system
     case light
@@ -160,13 +122,11 @@ enum Appearance: String, Codable, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
-/// The two settings the app keeps (ui-contract §2/S5).
 struct ClientSettings: Codable, Equatable {
     var language: Language = .system
     var appearance: Appearance = .system
 }
 
-/// One application a node runs — catalog.schema.json's apps[] entry.
 struct AppInfo: Codable, Equatable, Identifiable {
     var id: String
     var name: String
@@ -179,8 +139,6 @@ struct AppInfo: Codable, Equatable, Identifiable {
     var code: AppState
 }
 
-/// Every refusal code in contracts/schemas/errors.schema.json — all nineteen,
-/// none dropped, spelled exactly as the wire spells them.
 enum ErrorCode: String, Codable, Equatable, CaseIterable {
     case nodeRequired = "node_required"
     case unauthorized
@@ -203,9 +161,6 @@ enum ErrorCode: String, Codable, Equatable, CaseIterable {
     case internalError = "internal_error"
 }
 
-/// A refusal from the wire: the code drives presentation, never the prose.
-/// `httpStatus` is carried for logging and for the "same decision written twice"
-/// rule; when the two disagree the code wins.
 struct ClientError: Error, Equatable, CustomStringConvertible {
     let code: ErrorCode
     let httpStatus: Int?
@@ -220,8 +175,6 @@ struct ClientError: Error, Equatable, CustomStringConvertible {
     }
 }
 
-/// A failure below the protocol: DNS, TLS, timeout, cancellation. No code
-/// travels here, and no code is invented for it.
 struct NetworkFailure: Error, CustomStringConvertible {
     let underlying: Error?
 
@@ -237,10 +190,6 @@ struct NetworkFailure: Error, CustomStringConvertible {
     }
 }
 
-/// The gateway answered, and the answer could not be read: a refusal with no code
-/// in it, or a body this client does not understand. Kept apart from NetworkFailure
-/// because it says something different about where the problem is — that one is
-/// the road, this one is the far end.
 struct UnreadableAnswer: Error, CustomStringConvertible, Equatable {
     let message: String
 
@@ -253,20 +202,13 @@ struct UnreadableAnswer: Error, CustomStringConvertible, Equatable {
     }
 }
 
-/// Where a node's credential stands, as the UI needs to say it.
 enum IdentityCondition: Equatable {
     case ok
-    /// The gateway refused this device: authorisation was withdrawn. The
-    /// credential is kept — a temporary gateway fault must not cost a pairing.
     case unauthorized
-    /// The credential is not in secure storage: pair again, and say so.
     case needsPairing
-    /// The gateway could not be reached at all.
     case unreachable
 }
 
-/// The device credential as the TLS stack needs it: the identity and the chain
-/// that goes with it.
 struct DeviceCredential {
     let identity: SecIdentity
     let certificates: [SecCertificate]

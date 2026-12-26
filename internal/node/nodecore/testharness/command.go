@@ -1,4 +1,3 @@
-// Package testharness provides native process-lifecycle checks shared by nodes.
 package testharness
 
 import (
@@ -45,8 +44,6 @@ func fixtureArguments(mode, ready string, depth int) []string {
 	return []string{"-test.run=^TestCommandFixture$", "--", "--command-fixture", mode, ready, strconv.Itoa(depth)}
 }
 
-// CommandFixture is called by TestCommandFixture in each native node package.
-// It runs only in subprocesses carrying the explicit fixture marker.
 func CommandFixture(t *testing.T) {
 	t.Helper()
 	marker := -1
@@ -133,8 +130,6 @@ func childListening(child commandChild) bool {
 	return false
 }
 
-// RunCommandCleanup checks real child and grandchild listeners for each exit
-// path. A helper's exit status must survive cleanup of its process tree.
 func RunCommandCleanup(t *testing.T, run func(context.Context, string, ...string) error) {
 	t.Helper()
 	executable, err := os.Executable()

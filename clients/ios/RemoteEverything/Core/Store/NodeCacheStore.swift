@@ -1,8 +1,6 @@
 import Foundation
 
-/// What each gateway last said about its nodes, cached locally on device.
 final class NodeCacheStore {
-
     private let directory: URL
 
     init(directory: URL) {

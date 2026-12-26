@@ -21,14 +21,8 @@ class AndroidNetworkEnvironment(private val context: Context) : NetworkEnvironme
         return "$kind-${network.hashCode()}"
     }
 
-    /** Nothing to send on at all: every connection fails the same way, and this says why. */
     fun offline(): Boolean = currentKey() == "offline"
 
-    /**
-     * The network as a report should print it. Tokens rather than prose, because a
-     * reader who has the phone in hand reads `wifi · internet ✓ · vpn ✗` faster than
-     * a sentence — and the marks do not need translating.
-     */
     fun describe(): String {
         val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             ?: return "unknown"

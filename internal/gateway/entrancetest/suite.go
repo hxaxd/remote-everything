@@ -1,17 +1,3 @@
-// Package entrancetest is the behaviour every gateway shape must show, written
-// once and run against each shape.
-//
-// The two shapes differ in where TLS ends and in what their init creates. They
-// must not differ in what a client sees: an entrance that authenticates its own
-// clients and one standing behind an entrance that authenticates them answer the
-// same requests the same way, admit the same devices, and refuse the same ones.
-// That is a property of the protocol rather than of either implementation, so it
-// is stated once here and each shape adapts itself to it — a shape that drifts
-// fails this suite, and so does the shape it drifted away from.
-//
-// What it drives is a gateway that serves two nodes, because one is not enough to
-// say what the protocol is: a request names the node it is for, and a device is
-// admitted to the ones it holds and to nothing else.
 package entrancetest
 
 import (
@@ -39,60 +25,28 @@ import (
 	"github.com/hxaxd/remote-everything/internal/gateway/gatewaycore"
 )
 
-// The password a device encrypts its credential with. It is a test value, never
-// a secret.
 const credentialPassword = "credential-password-123"
 
-// AppID is the application both machines behind a shape run: what opening one of
-// them is about, and what an application's own origin serves.
 const AppID = "editor"
 
-// pagePath is one path of that application. It is the application's own traffic
-// rather than its control surface, and it belongs to the application's own origin:
-// what a client is redirected to when it opens the application.
 const pagePath = "/editor/"
 
-// NodeIDs and NodeNames are the two machines a shape's harness stands up behind
-// its entrance: an id is what a request names a node by, and a name is what an
-// operator and a client show. Both shapes are driven against the same pair.
 var (
 	NodeIDs   = [2]string{strings.Repeat("11", 32), strings.Repeat("22", 32)}
 	NodeNames = [2]string{"Desk", "Laptop"}
 )
 
-// Harness is what one shape tells the suite so the suite can drive it.
 type Harness interface {
-	// Gateway is the shape under test, opened on a state of its own and serving
-	// on addresses of its own.
 	Gateway() entrance.Gateway
-	// Dial sends one request the way this shape's clients send it: over the mTLS
-	// this entrance terminates itself, or through the entrance that authenticates
-	// them for it. A nil credential is a client that has no credential yet.
+	// Dial uses the entrance’s real authentication path. A nil credential models an unpaired client.
 	Dial(credential *tls.Certificate, method, path string, header map[string]string, body []byte) (int, string, error)
-	// Open asks the gateway to open one application of one node, the way a client
-	// does, and answers with what it was told — the status, and the location of the
-	// redirect: an origin of that application's own, which is what the client loads
-	// next and where the application's storage is.
 	Open(credential *tls.Certificate, node gatewaycore.Node, appID string) (int, string, error)
-	// DialApplication sends one request the way this shape's clients reach an
-	// application at its own origin, as Open named it: an address that is not the
-	// one the protocol's other requests are asked on, whether that is because it is
-	// another host or another port.
 	DialApplication(credential *tls.Certificate, node gatewaycore.Node, appID, method, path string, header map[string]string, body []byte) (int, string, error)
-	// ApprovesInline reports whether redeeming an invitation is the whole
-	// admission, because the operator who handed it over already approved the
-	// device — a LAN entrance — rather than the operator confirming the device
-	// after it pairs, which is what a public entrance needs.
 	ApprovesInline() bool
-	// Approve does what this shape's operator does to admit a paired device, for
-	// a shape that does not admit it inline.
 	Approve(fingerprint string) error
-	// NodeSaw is every request one node behind this gateway was asked for, in
-	// order: a request the entrance refuses must never appear here.
 	NodeSaw(nodeID string) []string
 }
 
-// Run drives one shape through the whole admission protocol.
 func Run(t *testing.T, harness Harness) {
 	t.Helper()
 	gateway := harness.Gateway()
@@ -113,29 +67,48 @@ func Run(t *testing.T, harness Harness) {
 			t.Fatalf("activation without a credential was answered with %d, %v", status, err)
 		}
 		if !harness.ApprovesInline() {
-			// A device that paired but has not asked yet is not admitted either:
-			// its operator has nothing to confirm until it does.
 			if status, body, err := harness.Dial(credential, http.MethodGet, "/__remote_everything/apps", forNode(first), nil); err != nil || status != http.StatusUnauthorized {
 				t.Fatalf("a device was admitted before it was approved: %d %s %v", status, body, err)
 			}
 		}
 		admit(t, harness, fingerprint, credential, first)
 
-		// The node is reached through the admitted device, and everything that
-		// reaches it is behind the same admission: what an entrance answers is the
-		// node's, and the tenant of that answer is this device.
 		if status, body, err := harness.Dial(credential, http.MethodGet, "/__remote_everything/apps", forNode(first), nil); err != nil || status != http.StatusOK || !connected(t, body) {
 			t.Fatalf("the admitted device did not reach the node: %d %s %v", status, body, err)
 		}
+	})
+
+	t.Run("an admitted device can stop an app, check its state and restart it", func(t *testing.T) {
+		fingerprint, credential := pair(t, harness, issueInvitation(t, harness, first))
+		admit(t, harness, fingerprint, credential, first)
+		check := func(method, action, want string) {
+			t.Helper()
+			path := "/__remote_everything/apps/" + AppID + "/" + action
+			status, body, err := harness.Dial(credential, method, path, forNode(first), nil)
+			if err != nil || status != http.StatusOK {
+				t.Fatalf("%s %s: %d %s %v", method, path, status, body, err)
+			}
+			var result struct {
+				OK, Running  bool
+				Action, Code string
+				App          struct{ ID, Code string }
+			}
+			if err := json.Unmarshal([]byte(body), &result); err != nil || !result.OK || result.Action != action ||
+				result.App.ID != AppID || result.App.Code != want || result.Code != want || result.Running != (want == "ready") {
+				t.Fatalf("%s: want %s for %s, got %s", action, want, AppID, body)
+			}
+		}
+		check(http.MethodGet, "status", "ready")
+		check(http.MethodPost, "stop", "stopped")
+		check(http.MethodGet, "status", "stopped")
+		check(http.MethodPost, "start", "ready")
+		check(http.MethodGet, "status", "ready")
 	})
 
 	t.Run("an application is served at an origin of its own", func(t *testing.T) {
 		fingerprint, credential := pair(t, harness, issueInvitation(t, harness, first))
 		admit(t, harness, fingerprint, credential, first)
 
-		// Opening an application answers with an address of that application's own —
-		// absolute, so a client resolves nothing — and the same one every time:
-		// coming back to an application comes back to where it kept its storage.
 		status, location, err := harness.Open(credential, first, AppID)
 		if err != nil {
 			t.Fatal(err)
@@ -146,14 +119,9 @@ func Run(t *testing.T, harness Harness) {
 		if _, again, err := harness.Open(credential, first, AppID); err != nil || again != location {
 			t.Fatalf("opening %s twice moved it: %q then %q (%v)", AppID, location, again, err)
 		}
-		// The application answers there, to the device that holds the node it
-		// belongs to.
 		if status, body, err := harness.DialApplication(credential, first, AppID, http.MethodGet, pagePath, nil, nil); err != nil || status != http.StatusOK {
 			t.Fatalf("the application did not answer at its own origin: %d %s %v", status, body, err)
 		}
-		// A client with no credential reaches nothing there, and neither does a
-		// device that does not hold this node — without the node hearing about
-		// either: what is refused before it is routed never reaches it.
 		seen := len(harness.NodeSaw(first.ID))
 		if status, body, err := harness.DialApplication(nil, first, AppID, http.MethodGet, pagePath, nil, nil); err != nil || status != http.StatusUnauthorized {
 			t.Fatalf("a client with no credential reached an application: %d %s %v", status, body, err)
@@ -164,8 +132,6 @@ func Run(t *testing.T, harness Harness) {
 		if len(harness.NodeSaw(first.ID)) != seen {
 			t.Fatal("an application request that was refused was forwarded to the node")
 		}
-		// The protocol's paths and the control plane are not part of an
-		// application: an origin that serves one serves it and nothing else.
 		for _, refused := range []struct {
 			path string
 			code int
@@ -179,9 +145,6 @@ func Run(t *testing.T, harness Harness) {
 				t.Fatalf("%s on an application origin answered %d %s %v", refused.path, status, body, err)
 			}
 		}
-		// And the control origin is not where an application is served: it carries
-		// the protocol, and a client loads the application from the origin it was
-		// redirected to.
 		if status, body, err := harness.Dial(credential, http.MethodGet, pagePath, forNode(first), nil); err != nil || status != http.StatusNotFound || !strings.Contains(body, `"not_found"`) {
 			t.Fatalf("the control origin answered an application path with %d %s %v", status, body, err)
 		}
@@ -189,8 +152,6 @@ func Run(t *testing.T, harness Harness) {
 
 	t.Run("a request the entrance refuses never reaches the node", func(t *testing.T) {
 		seen := len(harness.NodeSaw(first.ID))
-		// Neither the control surface nor an application: an entrance that let
-		// anything reach a node before admitting a device would be answering for it.
 		for _, path := range []string{"/__remote_everything/apps", pagePath} {
 			if status, _, err := harness.Dial(nil, http.MethodGet, path, forNode(first), nil); err != nil || status != http.StatusUnauthorized {
 				t.Fatalf("an unpaired client reached %s with %d, %v", path, status, err)
@@ -244,6 +205,9 @@ func Run(t *testing.T, harness Harness) {
 		if status, _, err := harness.DialApplication(credential, first, AppID, http.MethodGet, pagePath, nil, nil); err != nil || status != http.StatusUnauthorized {
 			t.Fatalf("an application of a node the device does not hold was served: %d %v", status, err)
 		}
+		if status, _, err := harness.Dial(credential, http.MethodPost, "/__remote_everything/apps/"+AppID+"/stop", forNode(first), nil); err != nil || status != http.StatusUnauthorized {
+			t.Fatalf("a device controlled an app outside its node grant: %d %v", status, err)
+		}
 		if len(harness.NodeSaw(first.ID)) != seen {
 			t.Fatal("a refused request was forwarded to the node it was refused for")
 		}
@@ -253,8 +217,6 @@ func Run(t *testing.T, harness Harness) {
 		fingerprint, credential := pair(t, harness, issueInvitation(t, harness, first))
 		admit(t, harness, fingerprint, credential, first)
 		seen := map[string]int{first.ID: len(harness.NodeSaw(first.ID)), second.ID: len(harness.NodeSaw(second.ID))}
-		// Neither a request that names no node nor one that names a node this
-		// gateway does not serve is answered by guessing which node was meant.
 		for _, header := range []map[string]string{
 			nil,
 			{proxysecurity.NodeHeader: strings.Repeat("ee", 32)},
@@ -286,7 +248,6 @@ func Run(t *testing.T, harness Harness) {
 		if status, _, err := harness.Dial(credential, http.MethodGet, "/__remote_everything/apps", forNode(second), nil); err != nil || status != http.StatusOK {
 			t.Fatalf("a granted node was not reachable: %d %v", status, err)
 		}
-		// And withdrawing it again takes that one away and leaves the other.
 		if _, err := runCLI(trust, "revoke", "--node", second.ID, fingerprint); err != nil {
 			t.Fatal(err)
 		}
@@ -327,18 +288,12 @@ func Run(t *testing.T, harness Harness) {
 	})
 }
 
-// isOrigin reports whether a location an application was opened at is an origin
-// of its own: absolute, over HTTPS, and at the root of that origin, which is what
-// a client loads — it resolves the location against nothing, and the path it
-// appends to it is the application's.
 func isOrigin(location string) bool {
 	parsed, err := url.Parse(location)
 	return err == nil && parsed.Scheme == "https" && parsed.Host != "" &&
 		(parsed.Path == "" || parsed.Path == "/") && parsed.RawQuery == "" && parsed.Fragment == "" && parsed.User == nil
 }
 
-// nodeList asks the gateway which nodes this device may reach, which is how a
-// device finds out about a node it was granted.
 func nodeList(t *testing.T, harness Harness, credential *tls.Certificate, node gatewaycore.Node) []string {
 	t.Helper()
 	status, body, err := harness.Dial(credential, http.MethodGet, "/__remote_everything/nodes", map[string]string{proxysecurity.NodeHeader: node.ID}, nil)
@@ -365,10 +320,6 @@ func nodeList(t *testing.T, harness Harness, credential *tls.Certificate, node g
 	return names
 }
 
-// admit brings a paired device to the state its entrance admits it in. For a
-// shape whose invitations are the approval that is activation itself; for one
-// whose operator confirms devices, activation is what raises the request the
-// operator then answers.
 func admit(t *testing.T, harness Harness, fingerprint string, credential *tls.Certificate, node gatewaycore.Node) {
 	t.Helper()
 	header := map[string]string{proxysecurity.NodeHeader: node.ID}
@@ -393,9 +344,6 @@ func admit(t *testing.T, harness Harness, fingerprint string, credential *tls.Ce
 	}
 }
 
-// issueInvitation hands out an invitation for one node the way an operator does,
-// and checks that what it carries is enough for a client to dial, name and trust
-// this entrance.
 func issueInvitation(t *testing.T, harness Harness, node gatewaycore.Node) string {
 	t.Helper()
 	output, err := runCLI(harness.Gateway().Trust(), "invite", "--name", "Test Phone", "--node", node.ID, "--ttl", "10m")
@@ -430,9 +378,6 @@ func runCLI(trust *devicecore.Trust, args ...string) (string, error) {
 	return buffer.String(), nil
 }
 
-// pair redeems an invitation the way a device does: with no credential at all,
-// asking for one of its own. It names no node, because the invitation is what
-// decides which one the device is being admitted to.
 func pair(t *testing.T, harness Harness, invitation string) (string, *tls.Certificate) {
 	t.Helper()
 	body, err := json.Marshal(map[string]string{"device_name": "Test Phone", "credential_password": credentialPassword})
@@ -464,9 +409,6 @@ func pair(t *testing.T, harness Harness, invitation string) (string, *tls.Certif
 	if devicecore.CertificateFingerprint(certificate) != result.CertificateFingerprint {
 		t.Fatal("the credential is not the one it was issued under")
 	}
-	// Every case that needs a credential comes through here, so this is where the
-	// credential itself is checked: it is the one it was issued as, and it chains
-	// to this entrance's own authority rather than to anyone else's.
 	if len(chain) != 1 || !chain[0].Equal(harness.Gateway().Trust().Issuer()) {
 		t.Fatal("the credential does not chain to this entrance's device authority")
 	}
@@ -477,8 +419,6 @@ func pair(t *testing.T, harness Harness, invitation string) (string, *tls.Certif
 	return result.CertificateFingerprint, &tls.Certificate{Certificate: [][]byte{certificate.Raw}, PrivateKey: key}
 }
 
-// strangerCredential is what an attacker on the same network can produce on their
-// own: a certificate this entrance never issued.
 func strangerCredential(t *testing.T) *tls.Certificate {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)

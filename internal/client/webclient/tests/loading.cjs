@@ -9,7 +9,7 @@ const path = require('node:path');
     const output = path.resolve(process.env.WEB_TEST_OUTPUT || '../../dist/web-loading');
     await fs.mkdir(output, {recursive:true});
     for (const theme of ['dark','light']) {
-      // Deliberately oppose the OS appearance: the control page's selection must win.
+      // Use the opposite OS theme to detect a page that ignores the selected appearance.
       const context = await browser.newContext({colorScheme: theme === 'dark' ? 'light' : 'dark',
         extraHTTPHeaders: {'X-Remote-Everything-Web-Token': process.env.LOADING_TEST_TOKEN}});
       const errors = [];

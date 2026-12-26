@@ -19,9 +19,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.remoteeverything.core.store.Appearance
 
-// The palette all three clients share, and it is nearly colourless: the accent
-// and the semantic colours are the only colour the interface itself has.
-
 private val LightScheme = lightColorScheme(
     primary = Color(0xFF3B6EA5),
     onPrimary = Color(0xFFFFFFFF),
@@ -46,7 +43,6 @@ private val DarkScheme = darkColorScheme(
     error = Color(0xFFC47A7A),
 )
 
-/** Semantic colours Material has no slot for (style.md §2). */
 data class SemanticColors(
     val ok: Color,
     val warn: Color,
@@ -94,9 +90,6 @@ fun AppTheme(appearance: Appearance, content: @Composable () -> Unit) {
     val scheme = if (dark) DarkScheme else LightScheme
     CompositionLocalProvider(
         LocalSemanticColors provides if (dark) DarkSemantic else LightSemantic,
-        // The ripple is the accent, not the content colour: a content-coloured
-        // ripple is a white flash in the dark, which is the one thing a press
-        // must never be.
         LocalRippleConfiguration provides RippleConfiguration(color = scheme.primary),
     ) {
         MaterialTheme(

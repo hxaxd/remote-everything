@@ -30,14 +30,9 @@ interface IdentityRepository {
     suspend fun updateIdentities(transform: (List<Identity>) -> List<Identity>)
 }
 
-/**
- * Local persistence: settings and the identity list. Nodes are never
- * persisted as truth — they are rebuilt from the wire on every refresh.
- */
 class SettingsStore(
     private val dataStore: androidx.datastore.core.DataStore<androidx.datastore.preferences.core.Preferences>,
 ) : IdentityRepository {
-
     constructor(context: Context) : this(context.settingsStore)
 
     private object Keys {
@@ -87,10 +82,7 @@ class SettingsStore(
         }
     }
 
-    /** The identities as they are right now, for a caller that is not a screen. */
     override suspend fun currentIdentities(): List<Identity> = identities.first()
-
-    // --- per-application web host preferences -----------------------------------
 
     private val webAppPrefsSerializer = MapSerializer(String.serializer(), WebAppPrefs.serializer())
 
@@ -98,7 +90,6 @@ class SettingsStore(
         raw?.let { runCatching { json.decodeFromString(webAppPrefsSerializer, it) }.getOrNull() }
             ?: emptyMap()
 
-    /** One application's panel choices; the defaults when its panel was never touched. */
     suspend fun webAppPrefs(appKey: String): WebAppPrefs =
         decodeWebAppPrefs(dataStore.data.first()[Keys.WEB_APP_PREFS])[appKey] ?: WebAppPrefs()
 

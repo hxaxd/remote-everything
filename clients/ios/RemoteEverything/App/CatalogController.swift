@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 
 @MainActor
@@ -13,7 +14,7 @@ final class CatalogController: ObservableObject {
     var onNotice: ((Notice) -> Void)?
 
     private var catalogLoop: Task<Void, Never>?
-    private var controlTasks: [String: Task<Void, Never>] = [:]
+    @Published private var controlTasks: [String: Task<Void, Never>] = [:]
     private var catalogNodeID: String?
     private var generation = 0
     private var catalogRequests: [String: Int] = [:]
@@ -53,13 +54,10 @@ final class CatalogController: ObservableObject {
         catalogs[nodeID] = state
     }
 
-    // MARK: - Polling & Catalog Loading
-
     func beginCatalogPolling(nodeID: String) {
         if catalogNodeID == nodeID, catalogLoop != nil { return }
         stopLoops()
         catalogNodeID = nodeID
-        catalogLoop?.cancel()
         catalogLoop = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
@@ -148,7 +146,9 @@ final class CatalogController: ObservableObject {
         }
     }
 
-    // MARK: - App Control
+    func isControlling(nodeID: String, appID: String) -> Bool {
+        controlTasks["\(nodeID)/\(appID)"] != nil
+    }
 
     func startApplication(nodeID: String, appID: String) {
         control(nodeID: nodeID, appID: appID, action: .start)
@@ -163,6 +163,7 @@ final class CatalogController: ObservableObject {
         case stop
 
         var pendingState: AppState { self == .start ? .starting : .stopping }
+        var goal: AppState { self == .start ? .ready : .stopped }
     }
 
     private func control(nodeID: String, appID: String, action: ControlAction) {
@@ -173,8 +174,6 @@ final class CatalogController: ObservableObject {
         updateApplication(nodeID: nodeID, appID: appID) { app in
             var updated = app
             updated.code = action.pendingState
-            updated.enabled = app.enabled
-            updated.running = app.running
             return updated
         }
         controlTasks[key] = Task { [weak self] in
@@ -219,21 +218,15 @@ final class CatalogController: ObservableObject {
                     await loadCatalog(nodeID: nodeID)
                     return
                 }
+                if response.code == .stateUpdateFailed {
+                    onNotice?(action == .start ? .controlFailed : .stopFailed)
+                    return
+                }
                 if response.errorCode == "stop_command_failed" {
                     onNotice?(.stopFailed)
                 }
-                if let app = response.app {
-                    applyApplication(nodeID: nodeID, info: app.appInfo)
-                } else {
-                    updateApplication(nodeID: nodeID, appID: appID) { app in
-                        var updated = app
-                        updated.enabled = response.enabled
-                        updated.running = response.running
-                        updated.code = response.code.appState ?? state(enabled: response.enabled, running: response.running)
-                        return updated
-                    }
-                }
-                await pollStatus(nodeID: nodeID, appID: appID, client: client, path: path, identity: identity)
+                apply(response, nodeID: nodeID, appID: appID)
+                await pollStatus(nodeID: nodeID, appID: appID, identity: identity)
                 return
             } catch let error as ClientError {
                 guard current(identity) else { return }
@@ -256,8 +249,7 @@ final class CatalogController: ObservableObject {
                 requestError = error
             }
             if commandSent {
-                onNotice?(.controlFailed)
-                await pollStatus(nodeID: nodeID, appID: appID, client: client, path: path, identity: identity)
+                await pollStatus(nodeID: nodeID, appID: appID, identity: identity, lostReplyGoal: action.goal)
                 return
             }
             nodesController.markUnreachable(path: path, nodeID: nodeID)
@@ -270,7 +262,9 @@ final class CatalogController: ObservableObject {
         await loadCatalog(nodeID: nodeID)
     }
 
-    private func pollStatus(nodeID: String, appID: String, client: GatewayClient, path: Path, identity: Identity) async {
+    private func pollStatus(
+        nodeID: String, appID: String, identity: Identity, lostReplyGoal: AppState? = nil
+    ) async {
         let deadline = Date().addingTimeInterval(Cadence.controlPollTimeout)
         var interval = Cadence.controlPoll
         while !Task.isCancelled, Date() < deadline {
@@ -281,7 +275,7 @@ final class CatalogController: ObservableObject {
             }
             do {
                 guard deadline > Date(), current(identity) else { break }
-                  let response = try await readStatus(nodeID:nodeID,appID:appID,deadline:deadline)
+                let response = try await readStatus(nodeID: nodeID, appID: appID, deadline: deadline)
                 guard current(identity) else { return }
                 if response.code == .computerOffline {
                     catalogs[nodeID] = .offline
@@ -292,24 +286,16 @@ final class CatalogController: ObservableObject {
                     await loadCatalog(nodeID: nodeID)
                     return
                 }
-                if let app = response.app {
-                    applyApplication(nodeID: nodeID, info: app.appInfo)
-                    if app.code.isSteady { return }
-                } else {
-                    updateApplication(nodeID: nodeID, appID: appID) { app in
-                        var updated = app
-                        updated.enabled = response.enabled
-                        updated.running = response.running
-                        updated.code = response.code.appState ?? state(enabled: response.enabled, running: response.running)
-                        return updated
-                    }
-                    if response.code.appState?.isSteady == true { return }
+                apply(response, nodeID: nodeID, appID: appID)
+                if let state = response.app?.code ?? response.code.appState, state.isSteady {
+                    if let lostReplyGoal, state != lostReplyGoal { onNotice?(.controlFailed) }
+                    return
                 }
             } catch let error as ClientError {
                 guard current(identity) else { return }
                 if error.code == .unauthorized {
                     catalogs[nodeID] = .unauthorized
-                    nodesController.setCondition(origin: path.origin, condition: .unauthorized)
+                    nodesController.setCondition(origin: identity.origin, condition: .unauthorized)
                     return
                 }
                 if error.code == .rateLimited || error.code == .serverBusy {
@@ -323,12 +309,15 @@ final class CatalogController: ObservableObject {
         if current(identity) { onNotice?(.controlFailed) }
     }
 
-    private func state(enabled: Bool, running: Bool) -> AppState {
-        switch (enabled, running) {
-        case (true, true): return .ready
-        case (true, false): return .starting
-        case (false, true): return .stopping
-        case (false, false): return .stopped
+    private func apply(_ response: ControlResponse, nodeID: String, appID: String) {
+        updateApplication(nodeID: nodeID, appID: response.app?.id ?? appID) { app in
+            if let info = response.app { return info.appInfo }
+            guard let state = response.code.appState else { return app }
+            var updated = app
+            updated.enabled = response.enabled
+            updated.running = response.running
+            updated.code = state
+            return updated
         }
     }
 
@@ -350,15 +339,6 @@ final class CatalogController: ObservableObject {
             catch { lastError = error }
         }
         throw lastError
-    }
-
-    private func applyApplication(nodeID: String, info: AppInfo) {
-        catalogRequests[nodeID, default: 0] += 1
-        guard case .ready(var apps) = catalogs[nodeID] else { return }
-        if let index = apps.firstIndex(where: { $0.id == info.id }) {
-            apps[index] = info
-            catalogs[nodeID] = .ready(apps)
-        }
     }
 
     private func updateApplication(nodeID: String, appID: String, transform: (AppInfo) -> AppInfo) {
@@ -391,8 +371,6 @@ final class CatalogController: ObservableObject {
         if let clientError = error as? ClientError { return clientError }
         return ClientError(.internalError)
     }
-
-    // MARK: - Web Target Resolution
 
     func resolveWebTarget(nodeID: String, appID: String) async throws -> WebTarget {
         guard let node = nodesController.node(withID: nodeID) else { throw ClientError(.nodeNotFound) }

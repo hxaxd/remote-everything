@@ -5,14 +5,6 @@ import com.remoteeverything.core.model.AppState
 import com.remoteeverything.core.model.ErrorCode
 import kotlinx.serialization.Serializable
 
-/**
- * Wire bodies, mirroring clients/contracts/schemas one to one. Decoding is
- * strict on purpose: unknown keys fail, missing keys fail, unknown enum values
- * fail — the same rule the Go side enforces (see contracts README: an
- * implementation rejects a body it does not understand rather than tolerating
- * it).
- */
-
 @Serializable
 data class NodesResponse(
     val ok: Boolean,
@@ -23,7 +15,6 @@ data class NodesResponse(
 data class NodeDto(
     val id: String,
     val name: String,
-    /** How the answering gateway reaches it, when the operator or the gateway said. */
     val link: String? = null,
 )
 
@@ -115,7 +106,6 @@ data class ErrorResponse(
     val code: ErrorCode,
 )
 
-/** What a wire application is to the client that shows it. */
 fun AppDto.toAppInfo(): AppInfo = AppInfo(
     id = id,
     name = name,

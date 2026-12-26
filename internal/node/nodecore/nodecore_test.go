@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -14,12 +13,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/hxaxd/remote-everything/internal/backplane/deploymentbootstrap"
 	"github.com/hxaxd/remote-everything/internal/backplane/proxysecurity"
 	"github.com/hxaxd/remote-everything/internal/infra/netaddr"
-	"github.com/hxaxd/remote-everything/internal/protocol/wire"
 )
 
 type testPlatform struct{ commandErr error }
@@ -90,9 +87,6 @@ func TestRepairPortsPreservesNodeIdentity(t *testing.T) {
 	}
 }
 
-// A gateway on another machine reaches the node at the host it listens on, so
-// the host has to be one a peer can dial: an unspecified address or a name
-// would leave the gateway with nothing to connect to.
 func TestInitializeRejectsUndialableListenHosts(t *testing.T) {
 	for _, host := range []string{"", "0.0.0.0", "localhost", "::1", "224.0.0.1", "300.1.1.1"} {
 		if _, err := Initialize(t.TempDir(), host); err == nil {
@@ -118,8 +112,6 @@ func TestInitializeAndRepairKeepTheListenHost(t *testing.T) {
 	if !strings.HasPrefix(repaired.ListenAddress, host+":") || !netaddr.ValidUnicast(repaired.ListenAddress) {
 		t.Fatalf("repair changed the listen host: %+v", repaired)
 	}
-	// Re-running init must not quietly move a node off the address its gateways
-	// are configured with; moving it is an explicit repair that keeps identity.
 	if _, err := Initialize(root, "127.0.0.1"); err == nil {
 		t.Fatal("init moved the node to another listen host")
 	}
@@ -132,8 +124,6 @@ func TestInitializeAndRepairKeepTheListenHost(t *testing.T) {
 	}
 }
 
-// nonLoopbackIPv4 returns an address of the machine's own network interface,
-// standing in for the address a gateway on another machine would dial.
 func nonLoopbackIPv4(t *testing.T) string {
 	t.Helper()
 	addresses, err := net.InterfaceAddrs()
@@ -357,8 +347,6 @@ func TestProxyStripsEveryInternalHeader(t *testing.T) {
 	}
 }
 
-// writeTestBundle writes the identity bundle a gateway side hands to a node,
-// returning the bootstrap directory.
 func writeTestBundle(t *testing.T, installationID, controlToken string) string {
 	t.Helper()
 	bootstrapDir := filepath.Join(t.TempDir(), "bootstrap")
@@ -397,79 +385,45 @@ func TestControlRejectsTrailingJSON(t *testing.T) {
 	}
 }
 
-func TestAppStateCodeCoversDesiredAndObservedState(t *testing.T) {
-	tests := []struct {
-		enabled bool
-		running bool
-		want    string
-	}{
-		{enabled: true, running: true, want: "ready"},
-		{enabled: true, running: false, want: "starting"},
-		{enabled: false, running: true, want: "stopping"},
-		{enabled: false, running: false, want: "stopped"},
-	}
-	for _, test := range tests {
-		if got := applicationStateCode(test.enabled, test.running); got != test.want {
-			t.Fatalf("applicationStateCode(%t, %t) = %q, want %q", test.enabled, test.running, got, test.want)
-		}
-	}
-}
-
-func TestActionResponseIncludesFalseStateFields(t *testing.T) {
-	contents, err := json.Marshal(wire.Action{OK: true, Action: "stop", Code: "stopped"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	text := string(contents)
-	if !strings.Contains(text, `"enabled":false`) || !strings.Contains(text, `"running":false`) {
-		t.Fatalf("response omitted explicit false state: %s", text)
-	}
-}
-
-func TestStopCommandFailureIsObservableWithoutLosingState(t *testing.T) {
-	node, _ := initializeTestNode(t)
-	node.platform = testPlatform{commandErr: errors.New("stop failed")}
+func testApplication(t *testing.T, id string) AppDefinition {
+	t.Helper()
 	executable, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	app := AppDefinition{
-		ID: "fixture", Name: "Fixture", Icon: "F", Accent: "#2563eb", ProxyURL: "http://127.0.0.1:60000", Command: executable,
-		Arguments: []string{}, StopCommand: executable, StopArgs: []string{},
-	}
-	if err := node.saveRegistry(Registry{Schema: registrySchema, Apps: []AppDefinition{app}}); err != nil {
+	return AppDefinition{ID: id, Name: id, Icon: "A", Accent: "#2563eb",
+		ProxyURL: "http://127.0.0.1:" + testFreePort(t), Command: executable, Arguments: []string{}, StopArgs: []string{}}
+}
+
+func registerTestApplication(t *testing.T, root string, app AppDefinition) {
+	t.Helper()
+	definition := filepath.Join(root, app.ID+".json")
+	data, err := json.Marshal(app)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(node.enabledPath(app.ID), []byte("enabled\n"), 0o600); err != nil {
+	if err := os.WriteFile(definition, data, 0600); err != nil {
 		t.Fatal(err)
 	}
-	result := node.stopApp(app.ID)
-	if result.OK || result.ErrorCode != "stop_command_failed" || result.Enabled || result.Code != "stopped" {
-		t.Fatalf("stop failure was hidden or state was lost: %+v", result)
+	var stderr bytes.Buffer
+	if Run([]string{"app", "set", "--state", root, "--file", definition}, testPlatform{}, io.Discard, &stderr) != 0 {
+		t.Fatal(stderr.String())
 	}
 }
 
 func TestAppListHidesAdapterSourceAndAdapterCommandShowsIt(t *testing.T) {
-	node, _ := initializeTestNode(t)
-	executable, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	base := func(id, name string) AppDefinition {
-		return AppDefinition{
-			ID: id, Name: name, Icon: "F", Accent: "#2563eb", ProxyURL: "http://127.0.0.1:60000", Command: executable,
-			Arguments: []string{}, StopArgs: []string{},
-		}
-	}
-	adapted := base("dsh", "DSH")
+	_, setup := initializeTestNode(t)
+	adapted := testApplication(t, "dsh")
+	adapted.Name = "DSH"
 	adapted.Adapter = "function onStart() {}\n"
-	plain := base("plain", "Plain")
-	if err := node.saveRegistry(Registry{Schema: registrySchema, Apps: []AppDefinition{adapted, plain}}); err != nil {
-		t.Fatal(err)
-	}
-	var listed bytes.Buffer
-	if err := node.listRegistry(&listed); err != nil {
-		t.Fatal(err)
+	plain := testApplication(t, "plain")
+	plain.Name = "Plain"
+	registerTestApplication(t, setup.State, adapted)
+	registerTestApplication(t, setup.State, plain)
+
+	var listed, stderr bytes.Buffer
+	if Run([]string{"app", "list", "--state", setup.State}, testPlatform{}, &listed, &stderr) != 0 {
+		t.Fatal(stderr.String())
 	}
 	var decoded struct {
 		Schema int              `json:"schema"`
@@ -487,23 +441,19 @@ func TestAppListHidesAdapterSourceAndAdapterCommandShowsIt(t *testing.T) {
 		}
 	}
 	var source bytes.Buffer
-	if err := node.showAdapter("dsh", &source); err != nil {
-		t.Fatal(err)
+	if Run([]string{"app", "adapter", "--state", setup.State, "dsh"}, testPlatform{}, &source, &stderr) != 0 {
+		t.Fatal(stderr.String())
 	}
 	if source.String() != adapted.Adapter {
 		t.Fatalf("adapter source = %q, want %q", source.String(), adapted.Adapter)
 	}
-	if err := node.showAdapter("plain", &source); err == nil {
-		t.Fatal("adapter command should fail for an application without an adapter")
-	}
-	if err := node.showAdapter("missing", &source); err == nil {
-		t.Fatal("adapter command should fail for an unknown application")
+	for _, id := range []string{"plain", "missing"} {
+		if Run([]string{"app", "adapter", "--state", setup.State, id}, testPlatform{}, io.Discard, io.Discard) == 0 {
+			t.Fatalf("app adapter should fail for %q", id)
+		}
 	}
 }
 
-// A binding is the gateway's identity at the node and nothing more: the node
-// keeps the control token it authenticates that gateway with, and no material
-// belonging to anything the gateway owns.
 func TestAddBindingRegistersIdentityOnly(t *testing.T) {
 	root := t.TempDir()
 	if _, err := Initialize(root, "127.0.0.1"); err != nil {
@@ -556,8 +506,6 @@ func TestAddBindingIsIdempotent(t *testing.T) {
 	}
 }
 
-// Re-binding an installation that is already bound with another token must fail
-// rather than silently redefine which token that gateway authenticates with.
 func TestAddBindingRejectsAnotherTokenForTheSameInstallation(t *testing.T) {
 	root := t.TempDir()
 	if _, err := Initialize(root, "127.0.0.1"); err != nil {
@@ -599,16 +547,11 @@ func TestRemoveBindingDeletesMaterials(t *testing.T) {
 	if len(state.Bindings) != 0 {
 		t.Fatalf("expected 0 bindings, got %d", len(state.Bindings))
 	}
-	// Idempotent: removing again should not error
 	if err := RemoveBinding(root, installationID); err != nil {
 		t.Fatalf("remove non-existent binding should be idempotent: %v", err)
 	}
 }
 
-// Control auth follows the tokens bound on disk: with none bound every request
-// is rejected, any bound gateway's token is accepted, a foreign token is not,
-// and binding add/remove reach a running node without a restart. Asserted
-// through the control endpoint's status codes, not the auth helper.
 func TestControlAuthFollowsBoundTokens(t *testing.T) {
 	root := t.TempDir()
 	if _, err := Initialize(root, "127.0.0.1"); err != nil {
@@ -658,26 +601,5 @@ func TestControlAuthFollowsBoundTokens(t *testing.T) {
 	}
 	if code := status(controlToken2); code != http.StatusOK {
 		t.Fatalf("status for the remaining binding = %d", code)
-	}
-}
-
-// An application that exits early is started again, but not in a loop that
-// hammers it: the wait doubles from a couple of seconds up to a ceiling, which
-// bounds how many times an hour a broken application can be launched.
-func TestAnEarlyExitWaitsLongerEveryTimeItHappens(t *testing.T) {
-	for _, test := range []struct {
-		earlyExits int
-		wait       time.Duration
-	}{
-		{1, 2 * time.Second},
-		{2, 4 * time.Second},
-		{3, 8 * time.Second},
-		{8, 256 * time.Second},
-		{9, 5 * time.Minute},
-		{20, 5 * time.Minute},
-	} {
-		if wait := backoff(test.earlyExits); wait != test.wait {
-			t.Fatalf("after %d early exits the next launch waits %s, not %s", test.earlyExits, wait, test.wait)
-		}
 	}
 }

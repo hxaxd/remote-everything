@@ -62,8 +62,6 @@ func TestGatewayMaterialRejectsTamperedTunnelCASignature(t *testing.T) {
 	}
 }
 
-// The tunnel agent's material travels in the handover bundle, in its own
-// directory, so nothing of the tunnel sits in the gateway's own state.
 func TestTunnelMaterialLivesInTheHandoverBundle(t *testing.T) {
 	installationID := strings.Repeat("a1", 32)
 	root := filepath.Join(t.TempDir(), "gateway")
@@ -89,8 +87,6 @@ func TestTunnelMaterialLivesInTheHandoverBundle(t *testing.T) {
 			t.Fatalf("tunnel material entry %d is %q, want %q", index, entries[index].Name(), name)
 		}
 	}
-	// The gateway keeps what the tunnel server and the 443 entrance on its own
-	// machine read, and never the client identity.
 	server := readNames(t, root)
 	sort.Strings(server)
 	wantServer := []string{"frps-token", "tunnel-ca.crt.pem", "tunnel-ca.key.pem"}
@@ -104,9 +100,6 @@ func TestTunnelMaterialLivesInTheHandoverBundle(t *testing.T) {
 	}
 }
 
-// A tunnel agent that is running authenticates with the files it was started
-// with, so ensuring material may issue an identity but never replace one.
-// Renewal is the explicit way to replace it, and it keeps the tunnel CA.
 func TestTunnelClientIdentityIsKeptUntilRenewed(t *testing.T) {
 	installationID := strings.Repeat("a1", 32)
 	root := filepath.Join(t.TempDir(), "gateway")

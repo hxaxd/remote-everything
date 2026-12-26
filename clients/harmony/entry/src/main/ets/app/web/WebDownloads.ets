@@ -1,15 +1,3 @@
-// What a page's "download" becomes here.
-//
-// The download runs through the web kernel's own download manager, which is also
-// what answers the gateway's client-certificate challenge on the way: a file behind
-// an authenticated origin is fetched by the same stack that fetched the page, so
-// there is nothing to hand over and nothing to re-authenticate.
-//
-// It lands in this app's own sandbox first — the one directory it may write to
-// without asking — and is then offered to the system's save dialog, where the person
-// decides where it really goes. A download that cannot be offered still exists in the
-// sandbox, and the toast says so rather than the file vanishing.
-
 import { common } from '@kit.AbilityKit';
 import { fileIo as fs, picker } from '@kit.CoreFileKit';
 import { webview } from '@kit.ArkWeb';
@@ -21,7 +9,6 @@ export class WebDownloads {
   private static delegate: webview.WebDownloadDelegate | null = null;
   private static context: common.UIAbilityContext | null = null;
   private static installed: boolean = false;
-  /** Where each download in flight was told to write, by its guid. */
   private static targets: Map<string, string> = new Map();
   private static items: Map<string, webview.WebDownloadItem> = new Map();
   private static accepting: boolean = false;
@@ -43,7 +30,6 @@ export class WebDownloads {
     WebDownloads.targets.clear();
   }
 
-  /** Called once, from the ability, with the engine already initialised. */
   static install(context: common.UIAbilityContext): void {
     WebDownloads.context = context;
     if (WebDownloads.installed) {
@@ -86,7 +72,6 @@ export class WebDownloads {
     WebDownloads.sessionDelegate = delegate;
   }
 
-  /** A download may start only into a file this client has made room for. */
   private static begin(item: webview.WebDownloadItem): void {
     const context: common.UIAbilityContext | null = WebDownloads.context;
     if (context === null || !WebDownloads.accepting) {
@@ -113,8 +98,6 @@ export class WebDownloads {
     const path: string | undefined = WebDownloads.targets.get(item.getGuid());
     const name: string = WebDownloads.sanitise(item.getSuggestedFileName());
     WebDownloads.targets.delete(item.getGuid());
-    // The file has a name and a place, and a toast that says only "done" is a
-    // toast that leaves the person to go looking for both.
     if (path === undefined) {
       return;
     }
@@ -123,10 +106,6 @@ export class WebDownloads {
     WebDownloads.offer(path, name);
   }
 
-  /**
-   * The system's save dialog, so the file can leave the sandbox. A person who
-   * cancels it keeps the copy that is already there.
-   */
   private static offer(path: string, name: string): void {
     const context: common.UIAbilityContext | null = WebDownloads.context;
     if (context === null) {
@@ -141,7 +120,6 @@ export class WebDownloads {
       }
       WebDownloads.copy(path, uris[0]);
     }).catch((error: Object) => {
-      // Cancelling the dialog is not a failure: the download itself is done.
     });
   }
 
@@ -167,11 +145,9 @@ export class WebDownloads {
     try {
       fs.closeSync(file);
     } catch (error) {
-      // A descriptor that cannot be closed is one the system has already taken back.
     }
   }
 
-  /** A name is a name, not a path: nothing the page says may climb out of the directory. */
   private static sanitise(name: string): string {
     let cleaned: string = '';
     for (let index: number = 0; index < name.length; index += 1) {

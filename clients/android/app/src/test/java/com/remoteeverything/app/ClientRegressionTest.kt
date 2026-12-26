@@ -24,7 +24,6 @@ import java.util.Date
 import java.util.concurrent.atomic.AtomicReference
 import javax.net.ssl.*
 
-// Exercises production networking and controllers against real TLS and delayed answers.
 class ClientRegressionTest {
     private fun material(name: String): Pkcs12.Material {
         val key = KeyPairGenerator.getInstance("EC").apply { initialize(256) }.generateKeyPair()

@@ -49,22 +49,12 @@ type webPairResponse struct {
 	ExpiresAt    string   `json:"expires_at"`
 }
 
-// Handler serves the gateway-hosted web client SPA and handles web pairing/session endpoints.
-//
-// A handler serves exactly one cookie policy: the session rides under the
-// `__Host-` prefixed name, which the browser binds to the one host that set it,
-// refuses from any other origin, and refuses to let a script overwrite. The
-// softer name is not offered as an option, because the entrance that would need
-// it — applications on ports of the gateway's own host — is the one where an
-// application could write the session of the browser that opened it; that shape
-// serves no web client at all (`skills/remote-everything-app`).
 type Handler struct {
 	trust      *devicecore.Trust
 	sessions   *SessionManager
 	fileServer http.Handler
 }
 
-// NewHandler creates a new webclient Handler.
 func NewHandler(trust *devicecore.Trust, sessions *SessionManager) (*Handler, error) {
 	sub, err := fs.Sub(embeddedFS, "embedded")
 	if err != nil {
@@ -79,12 +69,10 @@ func NewHandler(trust *devicecore.Trust, sessions *SessionManager) (*Handler, er
 
 func (h *Handler) sessionCookieName() string { return HostSessionCookieName }
 
-// Sessions returns the underlying SessionManager.
 func (h *Handler) Sessions() *SessionManager {
 	return h.sessions
 }
 
-// IsWebClientRequest reports whether the request is targeting a web client asset or API.
 func (h *Handler) IsWebClientRequest(request *http.Request) bool {
 	path := request.URL.Path
 	if path == "/" || path == "/index.html" || path == "/style.css" || path == "/app.js" ||
@@ -95,7 +83,6 @@ func (h *Handler) IsWebClientRequest(request *http.Request) bool {
 	return false
 }
 
-// ServeHTTP handles web client static files and web auth endpoints.
 func (h *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	path := request.URL.Path
 	writer.Header().Set("Cache-Control", "no-store")
@@ -132,7 +119,6 @@ func (h *Handler) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 		}
 	}
 
-	// 静态资源服务
 	if strings.HasPrefix(path, "/web/") {
 		request = request.Clone(request.Context())
 		request.URL.Path = strings.TrimPrefix(path, "/web")
@@ -171,9 +157,6 @@ func (h *Handler) handlePair(writer http.ResponseWriter, request *http.Request) 
 		gatewaycore.WriteJSON(writer, http.StatusBadRequest, gatewaycore.Error("invalid_json"))
 		return
 	}
-	// The pairing itself is the trust's: the address the request came from goes
-	// with it, and the limits, the delay before a refusal and the admission all
-	// belong to the same door as every other pairing.
 	result, code, err := h.trust.PairWebDevice(devicecore.ClientAddress(request), invitation, payload.ClientID, payload.DeviceName)
 	if err != nil {
 		status := http.StatusBadRequest
@@ -259,7 +242,6 @@ func (h *Handler) handleRevoke(w http.ResponseWriter, r *http.Request, logout bo
 		gatewaycore.WriteJSON(w, 405, gatewaycore.Error("method_not_allowed"))
 		return
 	}
-	// A cookie or an access token cannot unlock a connection or manage its lifetime.
 	credential := r.Header.Get(RevokeHeaderName)
 	if !validHex64.MatchString(credential) {
 		gatewaycore.WriteJSON(w, 401, gatewaycore.Error("unauthorized"))
@@ -310,8 +292,6 @@ func (h *Handler) extractToken(r *http.Request) string {
 	return ""
 }
 
-// redirectTicketInterceptor intercepts redirects and appends a single-use ticket
-// for Web client sessions crossing origins or ports.
 type redirectTicketInterceptor struct {
 	http.ResponseWriter
 	sessions     *SessionManager
@@ -369,8 +349,7 @@ func (w *redirectTicketInterceptor) Flush() {
 	}
 }
 
-// sessionWriter closes hijacked connections when the access session is revoked
-// or expires. Request cancellation alone does not guarantee a WebSocket closes.
+// Revocation must close upgraded connections after the HTTP handler returns.
 type sessionWriter struct {
 	http.ResponseWriter
 	ctx context.Context
@@ -393,7 +372,6 @@ type sessionConn struct {
 
 func (c *sessionConn) Close() error { c.stop(); return c.Conn.Close() }
 
-// WithWebSession grants access and tracks every authorized request for revocation.
 func (h *Handler) WithWebSession(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token := ""
@@ -409,7 +387,6 @@ func (h *Handler) WithWebSession(next http.Handler) http.Handler {
 				token = s.Token
 				handoff = true
 				h.setSessionCookie(w, s)
-				// Remove the consumed ticket before serving the application.
 				q := r.URL.Query()
 				q.Del(TicketQueryParam)
 				r.URL.RawQuery = q.Encode()
@@ -438,7 +415,6 @@ func (h *Handler) WithWebSession(next http.Handler) http.Handler {
 					destination.Scheme = ""
 					destination.Host = ""
 					destination.User = nil
-					// Relative redirects must not be interpreted as a new host.
 					if strings.HasPrefix(destination.Path, "//") {
 						destination.Path = "/"
 					}

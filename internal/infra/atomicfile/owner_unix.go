@@ -8,8 +8,6 @@ import (
 	"syscall"
 )
 
-// MatchDirectoryOwner sets path ownership to match its parent directory.
-// Root-run CLI helpers otherwise leave 0600 files the service user cannot read.
 func MatchDirectoryOwner(path string) error {
 	info, err := os.Stat(filepath.Dir(path))
 	if err != nil {

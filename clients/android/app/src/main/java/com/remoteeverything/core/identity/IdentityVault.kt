@@ -3,29 +3,16 @@ package com.remoteeverything.core.identity
 import com.remoteeverything.core.model.Digest
 import java.security.KeyStore
 
-/**
- * Where a gateway's credential lives once its key is no longer ours to export.
- * Entries are addressed by credential reference. A pending pairing has its own
- * reference, so cancelling it cannot remove an established identity's key.
- */
 interface IdentityVault {
     fun store(origin: String, material: Pkcs12.Material)
     fun load(origin: String): Pkcs12.Material?
     fun delete(origin: String)
 }
 
-/** The alias an origin's key is held under: stable, ASCII, and not the origin itself. */
 fun credentialAlias(origin: String): String =
     "re-" + Digest.toHex(Digest.sha256(origin.toByteArray(Charsets.UTF_8))).take(16)
 
-/**
- * Android's own key store. A key imported here is not exportable afterwards —
- * what comes back is a handle that signs inside the keystore — which is the
- * strongest of the three platforms and the reason the private key is imported
- * rather than kept as sealed bytes the app itself can open.
- */
 class AndroidKeyStoreIdentityVault : IdentityVault {
-
     private val keyStore: KeyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
 
     override fun store(origin: String, material: Pkcs12.Material) {
@@ -41,8 +28,7 @@ class AndroidKeyStoreIdentityVault : IdentityVault {
         val entry = try {
             keyStore.getEntry(alias, null) as? KeyStore.PrivateKeyEntry
         } catch (e: Exception) {
-            // A keystore can lose an entry (a lock screen change on some devices, a
-            // wiped keystore). That is "pair again", not "something went wrong".
+            // KeyStore entries can disappear after a lock-screen change. The device then needs to pair again.
             return null
         } ?: return null
         val chain = entry.certificateChain.mapNotNull { it as? java.security.cert.X509Certificate }

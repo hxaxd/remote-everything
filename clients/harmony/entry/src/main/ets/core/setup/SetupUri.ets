@@ -1,12 +1,3 @@
-// Setup URI parsing.
-//
-// The wire is `remote-everything://setup?node=…&node_name=…&origin=…&invitation=…`,
-// with `fingerprint` and `public_key_pin` present exactly together when the gateway
-// signs its own certificate. The rules below are the ones
-// contracts/schemas/setup-uri.schema.json states, and they are stated strictly: an
-// unknown parameter, a parameter given twice, a missing one, or a value that does
-// not match its pattern is a refusal rather than something to be interpreted.
-
 import { ServerPin } from '../model/Models';
 
 export { ServerPin };
@@ -32,7 +23,6 @@ export class SetupError extends Error {
   }
 }
 
-/** One invitation, read: the node it opens, what that node is called, and where the gateway is. */
 export class SetupUri {
   readonly node: string;
   readonly nodeName: string;
@@ -75,16 +65,13 @@ function parseQuery(query: string): Map<string, string> {
   const pairs: string[] = query.split('&');
   for (const pair of pairs) {
     if (pair === '') {
-      // An empty segment between ampersands is not a parameter; the strict side
-      // of the contract refuses it rather than reading around it.
       throw new SetupError(SetupErrorReason.Malformed, '', 'setup query carries an empty segment');
     }
     const separator: number = pair.indexOf('=');
     if (separator <= 0) {
       throw new SetupError(SetupErrorReason.Malformed, pair, 'setup parameter has no value');
     }
-    // The name is compared as it arrived: a percent-encoded parameter name is not
-    // one of the known names, no matter what it decodes to.
+    // The wire format requires literal parameter names even when values are percent-encoded.
     const name: string = pair.substring(0, separator);
     if (!KNOWN_PARAMETERS.includes(name)) {
       throw new SetupError(SetupErrorReason.UnknownParameter, name, `unknown setup parameter ${name}`);
@@ -122,10 +109,6 @@ function validNodeName(value: string): boolean {
   return !hasControlCharacters(value);
 }
 
-/**
- * Checks an origin the way the gateway records it: HTTPS, an authority and nothing
- * else, a valid port when one is given, and no user information.
- */
 function normalizeOrigin(value: string): string {
   if (!ORIGIN_PATTERN.test(value) || value.includes('@')) {
     throw new SetupError(SetupErrorReason.InvalidValue, 'origin', 'setup origin must be an HTTPS origin');
@@ -167,16 +150,8 @@ function checked(value: string, expression: RegExp, name: string): string {
   return value;
 }
 
-/**
- * Reads an invitation link. Surrounding whitespace is accepted: a link arrives by
- * paste, and what it says is what matters. Everything else is exact.
- */
 export function parseSetupUri(raw: string): SetupUri {
   const trimmed: string = raw.trim();
-  // A URI is ASCII, and a specific ASCII at that: a bare space, a control
-  // character, or a non-ASCII character (a Chinese name not percent-encoded, for
-  // example) is not a link this client reads — the same refusal the platform URI
-  // parser gives on the other clients.
   if (/[^A-Za-z0-9\-._~!$&'()*+,;=:@/?%#\[\]]/.test(trimmed)) {
     throw new SetupError(SetupErrorReason.Malformed, '', 'a setup link carries a character a URI cannot');
   }

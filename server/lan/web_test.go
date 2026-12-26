@@ -13,21 +13,6 @@ import (
 	"github.com/hxaxd/remote-everything/internal/backplane/proxysecurity"
 )
 
-// This entrance serves no web client, and that is a decision rather than a gap: its
-// applications are served on ports of the entrance's own host, and a browser keeps
-// cookies by host and not by port, so a browser session here would share one cookie
-// jar with every application it can open — an application's page could write cookies
-// this entrance receives, and read every cookie of it that is not HttpOnly. A
-// browser is not a client of this shape; a device holding a certificate is.
-//
-// What is pinned here is that it stays that way: the web client's own paths answer
-// the trust's refusal, no session cookie is ever handed out, and a cookie admits
-// nothing. The trade itself is written down in `skills/remote-everything-app`.
-
-// browserClient is a browser seen from this entrance: it trusts the certificate the
-// entrance pinned, keeps no cookie jar, and reads a redirect as the answer rather
-// than following it. What a browser is refused does not depend on it remembering
-// anything.
 func browserClient(t *testing.T, pinned *x509.Certificate) *http.Client {
 	t.Helper()
 	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: x509.NewCertPool()}
@@ -39,9 +24,6 @@ func browserClient(t *testing.T, pinned *x509.Certificate) *http.Client {
 	}
 }
 
-// refused is the answer an entrance gives a request that is not a device's: the
-// trust's own refusal, which is a body a client reads rather than a page a browser
-// renders.
 func refused(t *testing.T, response *http.Response, body []byte) {
 	t.Helper()
 	if response.StatusCode != http.StatusUnauthorized {
@@ -59,9 +41,6 @@ func refused(t *testing.T, response *http.Response, body []byte) {
 	}
 }
 
-// TestLANEntranceServesNoWebClient asks for the web client where it would be: the
-// page itself, the assets it loads, and the same assets under the path the public
-// entrance serves them at.
 func TestLANEntranceServesNoWebClient(t *testing.T) {
 	harness := startLANEntrance(t)
 	client := browserClient(t, harness.pinned)
@@ -85,9 +64,6 @@ func TestLANEntranceServesNoWebClient(t *testing.T) {
 	}
 }
 
-// TestLANEntranceRefusesWebPairing pairs, activates and ends a web session where the
-// web client would: a browser cannot become a device of this shape, whatever the
-// invitation it holds.
 func TestLANEntranceRefusesWebPairing(t *testing.T) {
 	harness := startLANEntrance(t)
 	client := browserClient(t, harness.pinned)
@@ -109,9 +85,6 @@ func TestLANEntranceRefusesWebPairing(t *testing.T) {
 	}
 }
 
-// TestLANEntranceDoesNotAdmitAWebCookie presents the session cookie itself — both the
-// name the public entrance issues and the un-prefixed one this deployment owns — on a
-// request that would be authorized if a cookie were a credential here.
 func TestLANEntranceDoesNotAdmitAWebCookie(t *testing.T) {
 	harness := startLANEntrance(t)
 	client := browserClient(t, harness.pinned)

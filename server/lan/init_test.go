@@ -30,13 +30,7 @@ func entryNames(t *testing.T, directory string) []string {
 	return names
 }
 
-// A LAN entrance is a service of its own: it keeps its state in its own root and
-// never reads a node's, and the nodes it serves are separate services that may
-// well be separate machines. They meet only through the identity bundle an
-// operator carries over.
 func TestInitializeLAN(t *testing.T) {
-	// The operator names the state directory here for the first time, so it is one
-	// that does not exist yet: init creates it the way the other shapes do.
 	root := filepath.Join(t.TempDir(), "lan-state")
 	first, err := initializeLAN(root, "127.0.0.1", "", 30)
 	if err != nil {
@@ -79,9 +73,6 @@ func TestInitializeLAN(t *testing.T) {
 	}
 }
 
-// Adding a node records where this entrance reaches that machine and hands it the
-// identity bundle it binds this entrance with. The node is wherever the operator
-// says it is, which is that machine's own address on the network.
 func TestAddLANNodeRecordsAndDeliversOneNode(t *testing.T) {
 	nodeRoot := t.TempDir()
 	node, err := nodecore.Initialize(nodeRoot, "127.0.0.1")
@@ -104,8 +95,6 @@ func TestAddLANNodeRecordsAndDeliversOneNode(t *testing.T) {
 	if err != nil || len(state.Nodes) != 1 || state.Nodes[0].ID != node.NodeID || state.Nodes[0].Address != node.ListenAddress {
 		t.Fatalf("the entrance did not record where its node is: %+v %v", state.Nodes, err)
 	}
-	// The node knows nothing about the entrance until it imports the bundle, and
-	// what it then holds is the token this entrance minted for that node.
 	if state, err := nodecore.LoadState(nodeRoot); err != nil || len(state.Bindings) != 0 {
 		t.Fatalf("the entrance reached into the node state: %+v %v", state.Bindings, err)
 	}
@@ -127,12 +116,6 @@ func TestAddLANNodeRecordsAndDeliversOneNode(t *testing.T) {
 	if entries := entryNames(t, filepath.Join(nodeRoot, "bindings", state.InstallationID)); len(entries) != 1 || entries[0] != "control-token" {
 		t.Fatalf("node binding holds %v, want only control-token", entries)
 	}
-	// One token per node: a machine that leaks what it was given does not hand over
-	// the others.
-	//
-	// The address the first node was given is held here, the way it is held on that
-	// machine while the node runs. A second node initialized while it is free would
-	// be given the same address, and two nodes at one address answer for each other.
 	held, err := net.Listen("tcp4", node.ListenAddress)
 	if err != nil {
 		t.Fatal(err)
@@ -153,15 +136,12 @@ func TestAddLANNodeRecordsAndDeliversOneNode(t *testing.T) {
 	if err != nil || otherToken == token {
 		t.Fatalf("the second node got %q, %v", otherToken, err)
 	}
-	// An address no gateway could dial is not where a node is.
 	if _, err := addLANNode(root, "Desk", node.NodeID, "0.0.0.0:58627", "", filepath.Join(t.TempDir(), "bootstrap")); err == nil {
 		t.Fatal("an unspecified node address was recorded")
 	}
 	if _, err := addLANNode(root, "Desk", node.NodeID, "10.0.0.1", "", filepath.Join(t.TempDir(), "bootstrap")); err == nil {
 		t.Fatal("a node address without a port was recorded")
 	}
-	// The same node added again is that node kept up to date: a machine that moved
-	// is put back in reach without being recorded twice.
 	moved, err := addLANNode(root, "Desk", node.NodeID, "10.0.0.1:58627", "", filepath.Join(t.TempDir(), "bootstrap"))
 	if err != nil {
 		t.Fatal(err)
@@ -173,7 +153,6 @@ func TestAddLANNodeRecordsAndDeliversOneNode(t *testing.T) {
 	if err != nil || len(state.Nodes) != 2 || state.Nodes[0].Address != "10.0.0.1:58627" || state.Nodes[1].ID != otherNode.NodeID {
 		t.Fatalf("moving a node changed the list: %+v %v", state.Nodes, err)
 	}
-	// And the entrance can now be opened, serving both of them.
 	service, err := openLANService(root)
 	if err != nil {
 		t.Fatal(err)
@@ -183,9 +162,6 @@ func TestAddLANNodeRecordsAndDeliversOneNode(t *testing.T) {
 	}
 }
 
-// Renewing the certificate rotates what clients pinned and touches nothing else:
-// the name and address of every node stay, because those are what this entrance
-// dials and not what its clients dialed.
 func TestLANRenewalAndRepairKeepTheNodes(t *testing.T) {
 	nodeRoot := t.TempDir()
 	node, err := nodecore.Initialize(nodeRoot, "127.0.0.1")
@@ -224,9 +200,6 @@ func TestLANRenewalAndRepairKeepTheNodes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Renewal rotates the certificate clients pinned without touching the identity
-	// the nodes bound, and it hands out no invitation: a client that has to be told
-	// about the new certificate is told by a new invitation, not by init.
 	if renewed.InstallationID != first.InstallationID || renewed.Origin != repaired.Origin || renewed.CertificateFingerprint == first.CertificateFingerprint || renewed.PublicKeyPin == first.PublicKeyPin {
 		t.Fatalf("LAN renewal changed installation or did not rotate trust: %+v", renewed)
 	}
@@ -256,9 +229,6 @@ func TestLANRenewalAndRepairKeepTheNodes(t *testing.T) {
 	}
 }
 
-// Taking a node out of the entrance takes everything of it with it: the state stops
-// serving it, its control token is gone so a machine added again is given a new
-// one, and the node machine is left holding a binding that authenticates nothing.
 func TestRemoveLANNodeForgetsTheNodeEntirely(t *testing.T) {
 	root := t.TempDir()
 	if _, err := initializeLAN(root, "127.0.0.1", "", 30); err != nil {
@@ -277,8 +247,6 @@ func TestRemoveLANNodeForgetsTheNodeEntirely(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// Each node keeps the address it was given, so the node initialized after it
-		// is given another one: two nodes at one address answer for each other.
 		listener, err := net.Listen("tcp4", node.ListenAddress)
 		if err != nil {
 			t.Fatal(err)
@@ -316,7 +284,6 @@ func TestRemoveLANNodeForgetsTheNodeEntirely(t *testing.T) {
 	if _, err := removeLANNode(root, "Desk"); err == nil {
 		t.Fatal("removing a node this entrance does not serve was accepted")
 	}
-	// A node is named by its id just as well: that is what a script has.
 	if _, err := removeLANNode(root, ids[1]); err != nil {
 		t.Fatal(err)
 	}
@@ -325,9 +292,6 @@ func TestRemoveLANNodeForgetsTheNodeEntirely(t *testing.T) {
 	}
 }
 
-// Replacing a control token replaces the token and nothing else, and the
-// replacement is delivered: the same node, a new token in the bundle that machine
-// imports, until it does so answering this entrance only after it is restarted.
 func TestRenewLANNodeTokenReplacesTheTokenAndDeliversIt(t *testing.T) {
 	root := t.TempDir()
 	if _, err := initializeLAN(root, "127.0.0.1", "", 30); err != nil {
@@ -360,7 +324,6 @@ func TestRenewLANNodeTokenReplacesTheTokenAndDeliversIt(t *testing.T) {
 	if err != nil || strings.TrimSpace(string(delivered)) != after {
 		t.Fatalf("the bundle does not carry the new token: %v", err)
 	}
-	// The node is the same node, and so is the state that records it.
 	state, err := loadLANState(root)
 	if err != nil || len(state.Nodes) != 1 || state.Nodes[0].ID != node.NodeID || state.Nodes[0].Name != "Desk" {
 		t.Fatalf("replacing a token changed the state: %+v (%v)", state.Nodes, err)
@@ -370,7 +333,6 @@ func TestRenewLANNodeTokenReplacesTheTokenAndDeliversIt(t *testing.T) {
 	}
 }
 
-// 命令行的形状：每个动作都从参数进来。flag 解析错一位，就是一条命令整个不可用。
 func TestLANNodeCommandsTakeTheirArguments(t *testing.T) {
 	root := t.TempDir()
 	if _, err := initializeLAN(root, "127.0.0.1", "", 30); err != nil {
@@ -399,7 +361,6 @@ func TestLANNodeCommandsTakeTheirArguments(t *testing.T) {
 	if removed := run("remove", "--state", root, "--node", "Desk"); !strings.Contains(removed, node.NodeID) {
 		t.Fatalf("node remove is %s", removed)
 	}
-	// 一个动作不接受另一个动作的参数，也不接受一个不存在的动作。
 	for _, args := range [][]string{
 		{"remove", "--state", root, "--node", "Desk", "--name", "Desk"},
 		{"token", "renew", "--state", root, "--node", "Desk"},
@@ -424,9 +385,6 @@ func sameNames(got, want []string) bool {
 	return true
 }
 
-// Where an entrance serves its applications is the operator's to decide: it is an
-// address of this machine rather than part of what a client was paired with, and an
-// entrance that was told nothing serves them wherever it serves itself.
 func TestLANApplicationsListenWhereTheEntranceWasTold(t *testing.T) {
 	root := t.TempDir()
 	result, err := initializeLAN(root, "127.0.0.1", "0.0.0.0", 30)
@@ -449,8 +407,6 @@ func TestLANApplicationsListenWhereTheEntranceWasTold(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Nothing said means "wherever the entrance is reached", which for an entrance
-	// on the wildcard address is every interface of the machine.
 	if result.ApplicationsHost != "0.0.0.0" {
 		t.Fatalf("an entrance told nothing serves its applications on %q", result.ApplicationsHost)
 	}
@@ -465,7 +421,6 @@ func TestLANApplicationsListenWhereTheEntranceWasTold(t *testing.T) {
 		t.Fatalf("an entrance told nothing serves its applications on %q (%v)", host, err)
 	}
 
-	// An address this machine cannot listen on is refused rather than recorded.
 	refused := t.TempDir()
 	if _, err := initializeLAN(refused, "127.0.0.1", "gateway.example.com", 30); err == nil {
 		t.Fatal("a name was accepted as the address applications listen on")
@@ -522,8 +477,6 @@ func TestLANInitOptions_RequireApprovalAndTunnel(t *testing.T) {
 	if !cliRes.RequireApproval || cliRes.FRPSListen == "" {
 		t.Fatalf("CLI result did not reflect flags: %+v", cliRes)
 	}
-	// The approval policy is the operator's word at init, and saying it again
-	// without the flag says it off: the flag is not a one-way latch.
 	again, err := initializeLAN(root, "127.0.0.1", "", 30)
 	if err != nil || again.RequireApproval {
 		t.Fatalf("re-running init left the approval policy on: %+v %v", again, err)
@@ -596,9 +549,6 @@ func TestLANTunnelNodeAddAndRenew(t *testing.T) {
 	}
 }
 
-// How a link reads is the operator's word when they give one, and this entrance's own
-// answer when they do not: a node it dials where it stands is local, one it carries
-// over its own tunnel is a tunnel.
 func TestLANNodeLinkFollowsTheOperatorsWord(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "lan-state")
 	if _, err := initializeLAN(root, "192.168.1.6", "", 30); err != nil {

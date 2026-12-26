@@ -1,8 +1,6 @@
 import SwiftUI
 
-/// S0 and S1: the empty state, and the merged list of every gateway's nodes.
 struct HomeScreen: View {
-
     @EnvironmentObject private var model: AppModel
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.reWideLayout) private var isWide
@@ -79,8 +77,6 @@ struct HomeScreen: View {
                 .padding(.vertical, 4)
             }
             if visibleNodes.isEmpty && model.stagedSetups.isEmpty {
-                // Nothing paired yet, or the gateway took the nodes away. The
-                // same three lines as S0: title, explanation, one action.
                 ScrollView {
                     VStack(spacing: 0) {
                         Spacer(minLength: 0)
@@ -135,8 +131,6 @@ struct HomeScreen: View {
 
     private func open(_ node: Node) {
         if model.status(of: node) == .pendingApproval {
-            // Waiting for the operator: there is nothing to show yet, and asking
-            // again is what pull-to-refresh does.
             return
         }
         if isWide {
@@ -148,8 +142,6 @@ struct HomeScreen: View {
     }
 }
 
-/// One node row: name, state, and — only when it is online — the road it is
-/// reached by.
 private struct NodeRow: View {
     let node: Node
     let status: NodeStatus
@@ -166,7 +158,6 @@ private struct NodeRow: View {
                 .foregroundStyle(isSelected ? theme.accent : (status == .offline || status == .unknown ? theme.textSecondary : theme.textPrimary))
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            // Which ways in this phone has, and which one it would take.
             if status == .pendingApproval || status == .unknown {
                 StatusBadge(text: l10n(MessageKeys.forNodeStatus(status)), color: theme.color(for: status))
             } else {

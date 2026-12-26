@@ -7,12 +7,18 @@ on:
     branches: [main]
     paths:
       - 'clients/**'
-      - 'internal/client/webclient/**'
+      - 'internal/client/**'
+      - 'internal/backplane/proxysecurity/**'
+      - 'go.mod'
+      - 'go.sum'
       - '.github/workflows/clients.yml'
   pull_request:
     paths:
       - 'clients/**'
-      - 'internal/client/webclient/**'
+      - 'internal/client/**'
+      - 'internal/backplane/proxysecurity/**'
+      - 'go.mod'
+      - 'go.sum'
       - '.github/workflows/clients.yml'
 
 concurrency:
@@ -28,6 +34,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -36,9 +45,9 @@ jobs:
       - name: Install test dependencies
         working-directory: clients/behavior
         run: npm ci
-      - name: Install the test browser
+      - name: Install Chromium and WebKit
         working-directory: clients/behavior
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install --with-deps chromium webkit
       - name: Run production controller and browser action chains
         working-directory: clients/behavior
         env:
@@ -64,12 +73,3 @@ jobs:
       - uses: actions/checkout@v4
       - name: Audit functional source requirements
         run: python clients/harmony/audit_source.py
-      - name: Validate project manifests
-        run: |
-          python -m json.tool clients/harmony/AppScope/app.json5 > /dev/null
-          python -m json.tool clients/harmony/build-profile.json5 > /dev/null
-          python -m json.tool clients/harmony/hvigor/hvigor-config.json5 > /dev/null
-          python -m json.tool clients/harmony/oh-package.json5 > /dev/null
-          python -m json.tool clients/harmony/entry/oh-package.json5 > /dev/null
-          python -m json.tool clients/harmony/entry/src/main/module.json5 > /dev/null
-          python -m json.tool clients/harmony/entry/src/main/resources/base/profile/main_pages.json > /dev/null

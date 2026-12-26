@@ -1,26 +1,5 @@
-// Checking for a new version of this client.
-//
-// The manifest is clients/release.json in the repository, served from the release
-// channel's fixed address. It is deliberately not read from a gateway: a device that
-// has never paired has no gateway, and a device whose gateway is gone still has to be
-// told that the protocol it speaks has changed. Two questions are answered from it
-// (ui-contract §5):
-//
-//   * is there a newer build — a note, with the app store as the way to get it;
-//   * does the manifest speak a different protocol — which is not a note but a stop
-//     sign, because there is no negotiation and no compatibility path: an upgrade
-//     means pairing again.
-//
-// The manifest is read strictly, like everything else: it is a document from the
-// network, and a substituted document must not be able to talk this client into
-// anything.
-
 import { JsonReader, isVersionName } from '../json/Strict';
 
-/**
- * Where the release manifest lives: the repository's own channel, the same address
- * the other clients read. Fixed on purpose — it has to work before anything is paired.
- */
 export const RELEASE_URL = 'https://raw.githubusercontent.com/hxaxd/remote-everything/main/clients/release.json';
 
 export class ReleaseManifest {
@@ -35,7 +14,6 @@ export class ReleaseManifest {
   }
 }
 
-/** What a check concluded. `unreachable` is not an error the user has to act on. */
 export enum UpdateVerdict {
   UpToDate = 'upToDate',
   Available = 'available',
@@ -59,7 +37,6 @@ export class UpdateCheck {
   }
 }
 
-/** Reads the manifest strictly. An unreadable one is no manifest at all. */
 export function decodeRelease(text: string): ReleaseManifest {
   const reader: JsonReader = JsonReader.parse(text, 'the release manifest');
   reader.rejectUnknown(['schema', 'versionName', 'buildNumber', 'protocolVersion', 'minimumPlatforms']);
@@ -75,8 +52,6 @@ export function decodeRelease(text: string): ReleaseManifest {
   if (!Number.isSafeInteger(buildNumber) || !Number.isSafeInteger(protocolVersion) || buildNumber < 1 || protocolVersion < 1) {
     throw new Error('the release manifest is not a monotone build');
   }
-  // The three platforms are all required, exactly as the other two clients decode
-  // them: an SDK number, and the two version strings.
   const platforms: JsonReader = reader.object('minimumPlatforms');
   platforms.rejectUnknown(['androidSdk', 'ios', 'harmonyApi']);
   const androidSdk: number = platforms.number('androidSdk');
@@ -88,7 +63,6 @@ export function decodeRelease(text: string): ReleaseManifest {
   return new ReleaseManifest(versionName, buildNumber, protocolVersion);
 }
 
-/** What one check says, given what this build is. */
 export function verdictFor(manifest: ReleaseManifest, buildNumber: number, protocolVersion: number): UpdateCheck {
   if (manifest.protocolVersion !== protocolVersion) {
     return new UpdateCheck(UpdateVerdict.ProtocolChanged, manifest.versionName, manifest.buildNumber);

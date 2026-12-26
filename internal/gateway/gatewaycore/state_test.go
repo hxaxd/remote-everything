@@ -33,9 +33,6 @@ func testPreferences() []ListenerPreference {
 	}
 }
 
-// Every gateway records the same thing about itself: the identity a node binds
-// it by, the origin its clients dial, the listeners it serves, and the nodes it
-// serves them for.
 func TestStateRoundTripKeepsIdentityListenersAndNodes(t *testing.T) {
 	state, err := NewState(testInstallation, "https://gateway.example", testListeners(t))
 	if err != nil {
@@ -77,8 +74,6 @@ func TestStateRoundTripKeepsIdentityListenersAndNodes(t *testing.T) {
 	}
 }
 
-// A gateway records itself before it has a node and needs the state it was given
-// to be valid at that point: an operator adds nodes to a gateway that exists.
 func TestANewStateServesNoNodeYet(t *testing.T) {
 	state, err := NewState(testInstallation, "https://gateway.example", testListeners(t))
 	if err != nil {
@@ -107,8 +102,6 @@ func TestAddNodeRecordsAndUpdatesOneNode(t *testing.T) {
 	if state, err = state.AddNode(testOtherNode); err != nil {
 		t.Fatal(err)
 	}
-	// A node that moved or was renamed is the same node: it is brought up to date
-	// where it is, rather than recorded twice.
 	moved := Node{ID: testNode.ID, Name: "Studio", Address: "127.0.0.1:58640"}
 	updated, err := state.AddNode(moved)
 	if err != nil {
@@ -117,8 +110,6 @@ func TestAddNodeRecordsAndUpdatesOneNode(t *testing.T) {
 	if len(updated.Nodes) != 2 || updated.Nodes[0] != moved || updated.Nodes[1] != testOtherNode {
 		t.Fatalf("updating a node changed the list: %+v", updated.Nodes)
 	}
-	// A name belongs to one node: it is how an operator and a client say which
-	// machine they mean.
 	if _, err := updated.AddNode(Node{ID: strings.Repeat("d4", 32), Name: "Studio", Address: "127.0.0.1:58641"}); err == nil {
 		t.Fatal("two nodes were given the same name")
 	}
@@ -138,25 +129,21 @@ func TestLoadStateRejectsStatesNothingCanServe(t *testing.T) {
 		"hostname":          `{"schema":1,` + id + `,` + origin + `,"listeners":[{"name":"lan","address":"node.example:58626"}],` + node(validNode) + `}`,
 		"privileged port":   `{"schema":1,` + id + `,` + origin + `,"listeners":[{"name":"lan","address":"0.0.0.0:80"}],` + node(validNode) + `}`,
 		"other schema":      `{"schema":2,` + id + `,` + origin + `,` + listeners + `,` + node(validNode) + `}`,
-		// The origin is what clients dial, so it is part of what a gateway is.
-		"no origin":    `{"schema":1,` + id + `,` + listeners + `,` + node(validNode) + `}`,
-		"plain origin": `{"schema":1,` + id + `,"origin":"http://gateway.example",` + listeners + `,` + node(validNode) + `}`,
-		"origin path":  `{"schema":1,` + id + `,"origin":"https://gateway.example/apps",` + listeners + `,` + node(validNode) + `}`,
-		"origin query": `{"schema":1,` + id + `,"origin":"https://gateway.example?next=evil",` + listeners + `,` + node(validNode) + `}`,
-		"origin user":  `{"schema":1,` + id + `,"origin":"https://user@gateway.example",` + listeners + `,` + node(validNode) + `}`,
-		// A node is the machine behind this gateway, and a request names it by its
-		// id: one that is not an id, one with no name, or two of the same cannot be
-		// told apart or reached.
-		"no nodes field":   `{"schema":1,` + id + `,` + origin + `,` + listeners + `}`,
-		"short node id":    `{"schema":1,` + id + `,` + origin + `,` + listeners + `,` + node(`{"id":"b2b2","name":"Desk","address":"192.168.1.5:58627"}`) + `}`,
-		"no node name":     `{"schema":1,` + id + `,` + origin + `,` + listeners + `,` + node(`{"id":"`+testNode.ID+`","name":"","address":"192.168.1.5:58627"}`) + `}`,
-		"blank node name":  `{"schema":1,` + id + `,` + origin + `,` + listeners + `,` + node(`{"id":"`+testNode.ID+`","name":" Desk","address":"192.168.1.5:58627"}`) + `}`,
-		"duplicate node":   `{"schema":1,` + id + `,` + origin + `,` + listeners + `,` + node(validNode+`,`+`{"id":"`+testNode.ID+`","name":"Other","address":"192.168.1.6:58627"}`) + `}`,
-		"same node name":   `{"schema":1,` + id + `,` + origin + `,` + listeners + `,` + node(validNode+`,`+`{"id":"`+testOtherNode.ID+`","name":"Desk","address":"192.168.1.6:58627"}`) + `}`,
-		"same address":     `{"schema":1,` + id + `,` + origin + `,` + listeners + `,` + node(validNode+`,`+`{"id":"`+testOtherNode.ID+`","name":"Laptop","address":"192.168.1.5:58627"}`) + `}`,
-		"listener address": `{"schema":1,` + id + `,` + origin + `,` + listeners + `,` + node(`{"id":"`+testNode.ID+`","name":"Desk","address":"0.0.0.0:58626"}`) + `}`,
-		"node no address":  `{"schema":1,` + id + `,` + origin + `,` + listeners + `,` + node(`{"id":"`+testNode.ID+`","name":"Desk","address":""}`) + `}`,
-		"node wildcard":    `{"schema":1,` + id + `,` + origin + `,` + listeners + `,` + node(`{"id":"`+testNode.ID+`","name":"Desk","address":"0.0.0.0:58628"}`) + `}`,
+		"no origin":         `{"schema":1,` + id + `,` + listeners + `,` + node(validNode) + `}`,
+		"plain origin":      `{"schema":1,` + id + `,"origin":"http://gateway.example",` + listeners + `,` + node(validNode) + `}`,
+		"origin path":       `{"schema":1,` + id + `,"origin":"https://gateway.example/apps",` + listeners + `,` + node(validNode) + `}`,
+		"origin query":      `{"schema":1,` + id + `,"origin":"https://gateway.example?next=evil",` + listeners + `,` + node(validNode) + `}`,
+		"origin user":       `{"schema":1,` + id + `,"origin":"https://user@gateway.example",` + listeners + `,` + node(validNode) + `}`,
+		"no nodes field":    `{"schema":1,` + id + `,` + origin + `,` + listeners + `}`,
+		"short node id":     `{"schema":1,` + id + `,` + origin + `,` + listeners + `,` + node(`{"id":"b2b2","name":"Desk","address":"192.168.1.5:58627"}`) + `}`,
+		"no node name":      `{"schema":1,` + id + `,` + origin + `,` + listeners + `,` + node(`{"id":"`+testNode.ID+`","name":"","address":"192.168.1.5:58627"}`) + `}`,
+		"blank node name":   `{"schema":1,` + id + `,` + origin + `,` + listeners + `,` + node(`{"id":"`+testNode.ID+`","name":" Desk","address":"192.168.1.5:58627"}`) + `}`,
+		"duplicate node":    `{"schema":1,` + id + `,` + origin + `,` + listeners + `,` + node(validNode+`,`+`{"id":"`+testNode.ID+`","name":"Other","address":"192.168.1.6:58627"}`) + `}`,
+		"same node name":    `{"schema":1,` + id + `,` + origin + `,` + listeners + `,` + node(validNode+`,`+`{"id":"`+testOtherNode.ID+`","name":"Desk","address":"192.168.1.6:58627"}`) + `}`,
+		"same address":      `{"schema":1,` + id + `,` + origin + `,` + listeners + `,` + node(validNode+`,`+`{"id":"`+testOtherNode.ID+`","name":"Laptop","address":"192.168.1.5:58627"}`) + `}`,
+		"listener address":  `{"schema":1,` + id + `,` + origin + `,` + listeners + `,` + node(`{"id":"`+testNode.ID+`","name":"Desk","address":"0.0.0.0:58626"}`) + `}`,
+		"node no address":   `{"schema":1,` + id + `,` + origin + `,` + listeners + `,` + node(`{"id":"`+testNode.ID+`","name":"Desk","address":""}`) + `}`,
+		"node wildcard":     `{"schema":1,` + id + `,` + origin + `,` + listeners + `,` + node(`{"id":"`+testNode.ID+`","name":"Desk","address":"0.0.0.0:58628"}`) + `}`,
 	} {
 		path := filepath.Join(t.TempDir(), "gateway.json")
 		if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
@@ -182,9 +169,6 @@ func TestNewStateRefusesAGatewayThatServesNothing(t *testing.T) {
 	}
 }
 
-// A node address is reserved the way a listener's is, and stays clear of every
-// address this gateway already uses: two entries sharing one would answer for
-// each other.
 func TestAllocateNodeAddressStaysClearOfEveryAddressInUse(t *testing.T) {
 	state, err := NewState(testInstallation, "https://gateway.example", []Listener{{Name: "status", Address: "127.0.0.1:58629"}})
 	if err != nil {
@@ -212,8 +196,6 @@ func TestAllocateNodeAddressStaysClearOfEveryAddressInUse(t *testing.T) {
 	}
 }
 
-// Repair moves the ports and nothing else: a listener's name and host, and each
-// node's id and name, are what the rest of the deployment was pointed at.
 func TestRepairKeepsNamesHostsAndNodes(t *testing.T) {
 	state, err := NewState(testInstallation, "https://gateway.example", testListeners(t))
 	if err != nil {
@@ -239,15 +221,11 @@ func TestRepairKeepsNamesHostsAndNodes(t *testing.T) {
 			t.Fatalf("repair changed host or validity of %s: %q", listener.Name, listener.Address)
 		}
 	}
-	// Where a node is belongs to whoever added it: repairing the gateway's own
-	// ports leaves a node on the network where it is.
 	if len(repaired.Nodes) != 1 || repaired.Nodes[0] != testNode {
 		t.Fatalf("repairing listeners moved a node: %+v", repaired.Nodes)
 	}
 }
 
-// RepairNodePorts is for a gateway that owns its node addresses — a tunnel port
-// it holds itself — and moves them while keeping every node's identity.
 func TestRepairNodePortsKeepsEveryNodeIdentity(t *testing.T) {
 	state, err := NewState(testInstallation, "https://gateway.example", testListeners(t))
 	if err != nil {

@@ -1,10 +1,7 @@
 import XCTest
 
-/// Drives the gateway-hosted fixture pages through the app's WKWebView. The
-/// topology (node "macbook-swipe", Fixture A/B and the slow/failure apps) is
-/// the caller's; every test skips unless `RE_E2E_WEB_NODE` names the node.
+// RE_E2E_WEB_NODE hosts the browser fixtures, including delayed and failing pages.
 final class WebAcceptanceUITests: XCTestCase {
-
     private var app: XCUIApplication!
     private var nodeName = ""
 
@@ -17,8 +14,6 @@ final class WebAcceptanceUITests: XCTestCase {
         nodeName = node
         app = XCUIApplication()
     }
-
-    // MARK: - W: loading mask and first paint
 
     func testW01W03DelayedPaintMask() throws {
         openFresh("Slow Paint", marker: "PAINT-A-DONE", wait: false)
@@ -75,8 +70,6 @@ final class WebAcceptanceUITests: XCTestCase {
     }
 
     func testMainDocumentFailureAndSubresourceFailure() throws {
-        // A 500 with a body is still a main document. The question is whether
-        // the client treats it as a failed page (retry) or as content.
         openFresh("Main Fail", marker: "MAIN-FAIL", wait: false)
         sleep(3)
         capture("w10-main-500")
@@ -159,8 +152,6 @@ final class WebAcceptanceUITests: XCTestCase {
         capture("w08-history-back")
     }
 
-    // MARK: - S: storage, persistence, lifecycle
-
     func testStorageIsolationBetweenApplications() throws {
         openFresh("Fixture A", marker: "FIXTURE-A-READY")
         openStorage("A")
@@ -234,8 +225,6 @@ final class WebAcceptanceUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["KEYBOARD:hello"].exists, "the page lost its input across backgrounding")
     }
 
-    // MARK: - C: capabilities
-
     func testVideoPlaysAndReturnsFromFullscreen() throws {
         openFresh("Fixture A", marker: "FIXTURE-A-READY")
         tapLink("视频")
@@ -293,7 +282,6 @@ final class WebAcceptanceUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["KEYBOARD:rotate"].exists)
     }
 
-
     func testDshProbe() throws {
         guard ProcessInfo.processInfo.environment["RE_E2E_DSH_RUN"] != nil else {
             throw XCTSkip("RE_E2E_DSH_RUN not provided")
@@ -310,7 +298,6 @@ final class WebAcceptanceUITests: XCTestCase {
         capture("d01-dsh-refreshed")
         print("DSH_REFRESH_TREE\n\(app.debugDescription)")
     }
-
 
     func testDshAfterRestartAndContinue() throws {
         guard ProcessInfo.processInfo.environment["RE_E2E_DSH_RUN"] != nil else {
@@ -331,7 +318,6 @@ final class WebAcceptanceUITests: XCTestCase {
         }
     }
 
-
     func testHTTPDownloadSavesFile() throws {
         openFresh("Fixture A", marker: "FIXTURE-A-READY")
         tapLink("下载")
@@ -346,7 +332,6 @@ final class WebAcceptanceUITests: XCTestCase {
         sleep(1)
     }
 
-
     func testBinaryDownloadSavesFile() throws {
         openFresh("Fixture A", marker: "FIXTURE-A-READY")
         tapLink("二进制下载")
@@ -360,11 +345,8 @@ final class WebAcceptanceUITests: XCTestCase {
         }
     }
 
-
     func testUserAgentSwitchRemasksASlowPage() throws {
         openFresh("Slow Doc", marker: "SLOWDOC-A-READY")
-        // The choice is remembered per application. Make this run start from the
-        // mobile identity so switching to desktop is always a change.
         openPanel()
         if app.staticTexts["移动"].exists {
             app.staticTexts["移动"].tap()
@@ -380,13 +362,10 @@ final class WebAcceptanceUITests: XCTestCase {
         usleep(80_000)
         let masked = capture("w06-slow-ua-mask")
         XCTAssertLessThan(brightness(masked), 100, "switching the user agent did not re-mount the loading surface")
-        // The panel is still open; dismiss it and wait for the slow document.
         dismissPanel()
         XCTAssertTrue(app.staticTexts["SLOWDOC-A-READY"].waitForExistence(timeout: 20), "the slow page did not reload under the new identity")
         capture("w06-slow-ua-content")
     }
-
-    // MARK: - Helpers
 
     private func openFresh(_ name: String, marker: String, wait: Bool = true) {
         app.launch()
@@ -416,8 +395,6 @@ final class WebAcceptanceUITests: XCTestCase {
     }
 
     private func scrollToApp(_ name: String) -> XCUIElement {
-        // The list may be scrolled far down; a status-bar tap is not reliable
-        // once the page has hidden and restored the bar, so go to the top first.
         for _ in 0..<3 { app.swipeDown(); usleep(200_000) }
         let element = app.staticTexts[name]
         for _ in 0..<12 where !element.exists {

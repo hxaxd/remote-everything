@@ -1,14 +1,3 @@
-// The wire's documents, read strictly.
-//
-// Every answer a gateway gives is decoded here into classes the rest of the client
-// uses. The layers are the ones clients/README.md gives: this file reads the shape —
-// required fields present, unknown fields refused, enum values known — and each
-// value satisfies the rules in core/json/Strict; the rules between fields, a catalog
-// that says `ready` while `computer_connected` is false, an app whose `code`
-// contradicts its `enabled`+`running`, live in core/api/Wire and are called once the
-// document is in hand. That is the trust boundary: a substituted gateway or a proxy
-// rewriting answers is exactly what a lenient reader would let in.
-
 import { JsonError, JsonReader, codePoints, hasNoControlCharacters, isBase64, isLaunchFragment, isRfc3339 } from
   '../json/Strict';
 import { AppInfo, AppState } from '../model/Models';
@@ -23,7 +12,6 @@ const FINGERPRINT_PATTERN = new RegExp('^[a-f0-9]{64}$');
 export class NodeSummaryDto {
   readonly id: string;
   readonly name: string;
-  /** How the answering gateway reaches it, when the operator or the gateway said. */
   readonly link: string;
 
   constructor(id: string, name: string, link: string = '') {
@@ -91,7 +79,6 @@ export class CatalogResponse {
 
 export type CatalogAnswer = CatalogResponse;
 
-/** The status codes a control answer may carry, `computer_offline` included. */
 export enum ControlCode {
   Ready = 'ready',
   Starting = 'starting',
@@ -124,7 +111,6 @@ export class ControlResponse {
     this.errorCode = errorCode;
   }
 
-  /** The app's own state, for the rows that show it. */
   get state(): AppState {
     return appStateOf(this.enabled, this.running);
   }
@@ -153,7 +139,6 @@ export class PairingResponse {
 
 export type PairingAnswer = PairingResponse;
 
-/** The state code an app's enabled/running pair has to agree with. */
 function appStateOf(enabled: boolean, running: boolean): AppState {
   if (enabled) {
     return running ? AppState.Ready : AppState.Starting;
@@ -207,7 +192,6 @@ function readCode(text: string, what: string): JsonReader {
   }
 }
 
-/** `{ok: true, nodes: [...]}` — which nodes this device may reach. */
 export function decodeNodes(text: string): NodesAnswer {
   const reader: JsonReader = readCode(text, 'the nodes answer');
   try {
@@ -235,7 +219,6 @@ export function decodeNodes(text: string): NodesAnswer {
   }
 }
 
-/** `{ok: true, computer_connected, code, apps: [...]}` — what one node runs. */
 export function decodeCatalog(text: string): CatalogAnswer {
   const reader: JsonReader = readCode(text, 'the catalog answer');
   try {
@@ -258,7 +241,6 @@ export function decodeCatalog(text: string): CatalogAnswer {
   }
 }
 
-/** `{ok, action, computer_connected, enabled, running, code, app?, error_code?}`. */
 export function decodeControl(text: string): ControlAnswer {
   const reader: JsonReader = readCode(text, 'the control answer');
   try {
@@ -280,7 +262,6 @@ export function decodeControl(text: string): ControlAnswer {
   }
 }
 
-/** The credential a redeemed invitation is answered with. */
 export function decodePairing(text: string): PairingAnswer {
   const reader: JsonReader = readCode(text, 'the pairing answer');
   try {
@@ -290,8 +271,6 @@ export function decodePairing(text: string): PairingAnswer {
       throw new JsonError('the pairing answer is not ok');
     }
     const deviceName: string = reader.string('device_name');
-    // The name is shown: an empty one the schema forbids, and a control character
-    // in it is not a sentence this client renders.
     if (deviceName.length === 0 || !hasNoControlCharacters(deviceName)) {
       throw new JsonError('the pairing answer names a device this client cannot show');
     }
@@ -314,11 +293,6 @@ export function decodePairing(text: string): PairingAnswer {
   }
 }
 
-/**
- * The code of a refusal, or null when the body is not a refusal this client knows.
- * The HTTP status is never consulted here and the prose is never read: the code is
- * the decision (ui-contract §3).
- */
 export function failureCode(text: string): ErrorCode | null {
   let reader: JsonReader;
   try {
@@ -339,11 +313,6 @@ export function failureCode(text: string): ErrorCode | null {
   }
 }
 
-/**
- * `{ok: false, code}` read strictly: a refusal that says it is ok, or names a code
- * this client does not know, is refused here rather than guessed at. This is the
- * strict counterpart of `failureCode`, for the places a body has to be a refusal.
- */
 export function decodeError(text: string): ErrorCode {
   const reader: JsonReader = readCode(text, 'the refusal');
   reader.rejectUnknown(['ok', 'code']);

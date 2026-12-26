@@ -1,13 +1,9 @@
 import Foundation
 
-// MARK: - Nodes
-
-/// nodes.schema.json — `GET /__remote_everything/nodes`.
 struct NodesResponse: Codable, Equatable {
     struct Node: Codable, Equatable {
         let id: String
         let name: String
-        /// How the answering gateway reaches it, when the operator or the gateway said.
         let link: String?
 
         enum CodingKeys: String, CodingKey {
@@ -56,10 +52,6 @@ extension NodesResponse.Node {
     }
 }
 
-// MARK: - Catalog
-
-/// catalog.schema.json — the answer `GET /__remote_everything/apps` and a
-/// successful activation both give.
 struct CatalogResponse: Codable, Equatable {
     enum Code: String, Codable {
         case ready
@@ -92,8 +84,6 @@ extension CatalogResponse {
         let connected = try container.decode(Bool.self, forKey: .computerConnected)
         let code = try container.decode(Code.self, forKey: .code)
         let apps = try container.decode([AppDto].self, forKey: .apps)
-        // The two fields say the same thing twice; a body where they disagree is
-        // a body this client does not understand.
         switch (connected, code) {
         case (true, .ready), (false, .computerOffline):
             break
@@ -114,7 +104,6 @@ extension CatalogResponse {
     }
 }
 
-/// One application, as catalog.schema.json's `apps[]` describes it.
 struct AppDto: Codable, Equatable {
     let id: String
     let name: String
@@ -188,7 +177,6 @@ extension AppDto {
             || (launchFragment.hasPrefix("#") && WireStrict.codePoints(launchFragment, maximum: 2048, allowEmpty: false))
         else { throw DTORejection.badField("launch_fragment", "catalog app") }
         guard connected else { throw DTORejection.badField("computer_connected", "catalog app") }
-        // enabled + running and code have to agree; the schema says how.
         let expected: AppState
         switch (enabled, running) {
         case (true, true): expected = .ready
@@ -211,9 +199,6 @@ extension AppDto {
     }
 }
 
-// MARK: - Control
-
-/// control.schema.json — status, start and stop.
 struct ControlResponse: Codable, Equatable {
     enum Action: String, Codable {
         case status
@@ -230,7 +215,6 @@ struct ControlResponse: Codable, Equatable {
         case appNotFound = "app_not_found"
         case stateUpdateFailed = "state_update_failed"
 
-        /// The state a state code names; the other codes say nothing about flags.
         var appState: AppState? {
             switch self {
             case .ready: return .ready
@@ -281,8 +265,6 @@ extension ControlResponse {
             throw DTORejection.badField("error_code", "control response")
         }
         self.errorCode = errorCode
-        // A state code says what its flags do, exactly as on an apps[] entry; the
-        // other control codes (offline, missing, failed) say nothing about them.
         let expected: AppState?
         switch (self.enabled, self.running) {
         case (true, true): expected = .ready
@@ -299,11 +281,6 @@ extension ControlResponse {
     }
 }
 
-// MARK: - Pairing
-
-/// The body `POST /__remote_everything_pair` carries. Strict in both directions:
-/// the Go side refuses a body it cannot read, and a client that wrote one it
-/// cannot read is a client this protocol does not have.
 struct PairingRequest: Codable, Equatable {
     let deviceName: String
     let credentialPassword: String
@@ -314,16 +291,12 @@ struct PairingRequest: Codable, Equatable {
     }
 }
 
-/// pairing.schema.json — the answer to redeeming an invitation.
 struct PairingResponse: Codable, Equatable {
     let ok: Bool
     let deviceName: String
     let certificateFingerprint: String
     let credentialFormat: String
     let credentialPKCS12: String
-    /// The pending window the gateway names, already parsed: the decoder
-    /// refuses an answer whose `pending_expires_at` it cannot read, so the
-    /// client never invents a window of its own (behavior README).
     let pendingExpiresAt: Date
 
     enum CodingKeys: String, CodingKey {
@@ -373,9 +346,6 @@ extension PairingResponse {
     }
 }
 
-// MARK: - Errors
-
-/// errors.schema.json — the body of every refusal.
 struct ErrorResponse: Codable, Equatable {
     let ok: Bool
     let code: ErrorCode
@@ -398,10 +368,6 @@ extension ErrorResponse {
     }
 }
 
-// MARK: - Release manifest
-
-/// clients/release.json — read from the published release, never from a gateway,
-/// so a device that has never paired can still check for updates.
 struct ReleaseManifest: Codable, Equatable {
     struct MinimumPlatforms: Codable, Equatable {
         let androidSdk: Int

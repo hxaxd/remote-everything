@@ -1,8 +1,6 @@
 import Foundation
 
-/// Local persistence: settings and the identity list.
 final class SettingsStore {
-
     private enum Key {
         static let settings = "settings"
         static let identities = "identities"
@@ -43,10 +41,6 @@ final class SettingsStore {
         defaults.set(data, forKey: Key.identities)
     }
 
-    // MARK: - Per-application web host preferences
-
-    /// One application's panel choices; the defaults when its panel was never
-    /// touched, and the defaults again when what was written cannot be read.
     func webAppPrefs(for key: String) -> WebAppPrefs {
         allWebAppPrefs()[key] ?? WebAppPrefs()
     }

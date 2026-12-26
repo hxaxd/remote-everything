@@ -17,18 +17,11 @@ import (
 
 const recordSchema = 1
 
-// The kind of a device record: the credential the device was admitted under.
-// A certificate device holds a credential this gateway issued; a web device
-// is a browser client, which holds no credential file — the client id it
-// keeps is what it authenticates by from then on.
 const (
 	deviceKindCertificate = "certificate"
 	deviceKindWeb         = "web"
 )
 
-// normalizeDeviceKind is what a record's kind is when it does not say: the
-// first devices this protocol admitted all held certificates, so a record
-// written before kinds were named is a certificate device's.
 func normalizeDeviceKind(kind string) string {
 	if kind == "" {
 		return deviceKindCertificate
@@ -36,34 +29,21 @@ func normalizeDeviceKind(kind string) string {
 	return kind
 }
 
-// deviceRecord is one device of this gateway. What it may reach is the list of
-// nodes it was granted: a device's permission is here and nowhere else, so
-// granting one more node, withdrawing one, and asking what a device may reach all
-// read and write this one field.
 type deviceRecord struct {
-	Schema     int    `json:"schema"`
-	Kind       string `json:"kind"`
-	DeviceName string `json:"device_name"`
-	// CertificateFingerprint is the device's identity on this gateway, and
-	// the record is keyed by it. It is the SHA-256 of the credential the
-	// device was admitted under: of the certificate's DER encoding for a
-	// certificate device, and of the "web:" prefixed client id the browser
-	// keeps for a web device — there is no certificate, and Kind says which
-	// of the two this is.
+	Schema                 int      `json:"schema"`
+	Kind                   string   `json:"kind"`
+	DeviceName             string   `json:"device_name"`
 	CertificateFingerprint string   `json:"certificate_fingerprint"`
 	Nodes                  []string `json:"nodes"`
 	Status                 string   `json:"status"`
 	CreatedAt              string   `json:"created_at"`
-	// CertificateExpiresAt is when a certificate device's certificate stops
-	// being valid. A web device holds no certificate — what ends its access
-	// is a revoke and nothing else — so the field is empty for one.
-	CertificateExpiresAt  string `json:"certificate_expires_at"`
-	PendingExpiresAt      string `json:"pending_expires_at,omitempty"`
-	ApprovalRequestedAt   string `json:"approval_requested_at,omitempty"`
-	ApprovedAt            string `json:"approved_at,omitempty"`
-	ActivatedAt           string `json:"activated_at,omitempty"`
-	RevokedAt             string `json:"revoked_at,omitempty"`
-	ReplacedByFingerprint string `json:"replaced_by_fingerprint,omitempty"`
+	CertificateExpiresAt   string   `json:"certificate_expires_at"`
+	PendingExpiresAt       string   `json:"pending_expires_at,omitempty"`
+	ApprovalRequestedAt    string   `json:"approval_requested_at,omitempty"`
+	ApprovedAt             string   `json:"approved_at,omitempty"`
+	ActivatedAt            string   `json:"activated_at,omitempty"`
+	RevokedAt              string   `json:"revoked_at,omitempty"`
+	ReplacedByFingerprint  string   `json:"replaced_by_fingerprint,omitempty"`
 }
 
 func isoUTC(value time.Time) string {
@@ -86,8 +66,6 @@ func validateDeviceRecord(record deviceRecord) error {
 	if kind != deviceKindCertificate && kind != deviceKindWeb {
 		return errors.New("invalid device kind")
 	}
-	// A device always says which nodes it holds, even when that is none: a record
-	// that does not is a record whose permissions were not written down.
 	if record.Nodes == nil {
 		return errors.New("invalid device record nodes")
 	}
@@ -220,9 +198,6 @@ func (service *Trust) deviceList(output io.Writer) error {
 	return json.NewEncoder(output).Encode(records)
 }
 
-// deviceGrant grants an approved device one more node. The operator who runs it
-// is the approval: the device already holds a credential for this gateway, so one
-// more node is not something it has to be admitted to again.
 func (service *Trust) deviceGrant(fingerprint, nodeID string, output io.Writer) error {
 	fingerprint = strings.ToLower(strings.TrimSpace(fingerprint))
 	record, err := service.loadDeviceRecord(fingerprint)
@@ -243,10 +218,6 @@ func (service *Trust) deviceGrant(fingerprint, nodeID string, output io.Writer) 
 	return json.NewEncoder(output).Encode(map[string]any{"ok": true, "fingerprint": fingerprint, "node_id": nodeID, "changed": changed})
 }
 
-// deviceRevoke withdraws access from a device this gateway admitted. Without a
-// node it withdraws the device itself: the credential it holds stops being
-// admitted anywhere. With one it withdraws that node alone, which is how an
-// operator takes one machine away from a device it keeps.
 func (service *Trust) deviceRevoke(fingerprint, nodeID string, output io.Writer) error {
 	fingerprint = strings.ToLower(strings.TrimSpace(fingerprint))
 	record, err := service.loadDeviceRecord(fingerprint)
@@ -281,11 +252,7 @@ func (service *Trust) deviceRevoke(fingerprint, nodeID string, output io.Writer)
 	return json.NewEncoder(output).Encode(map[string]any{"ok": true, "fingerprint": fingerprint, "changed": changed})
 }
 
-// ForgetNode takes a node out of every device of this gateway, and reports which
-// devices it was taken out of. A node the gateway no longer serves is not something
-// any device may reach, and a device's node list is the only place that reach is
-// written down, so it is edited where it lives: a permission that is written
-// somewhere else is a permission that outlives what it was for.
+// ForgetNode removes the grant from every device record, including devices currently offline.
 func (service *Trust) ForgetNode(nodeID string) ([]string, error) {
 	if !validHex64.MatchString(nodeID) {
 		return nil, errors.New("invalid node id")

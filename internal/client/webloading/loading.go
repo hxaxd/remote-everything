@@ -1,4 +1,3 @@
-// Package webloading covers browser application documents until their first content paint.
 package webloading
 
 import (
@@ -30,7 +29,7 @@ func document(r *http.Request) bool {
 	return r.Method == http.MethodGet && (r.Header.Get("Sec-Fetch-Dest") == "document" || strings.Contains(r.Header.Get("Accept"), "text/html"))
 }
 
-// Prepare requests an uncompressed document so the response can be prefixed without buffering the page.
+// Prepare requests uncompressed HTML so the loading script can be inserted.
 func Prepare(r *http.Request) {
 	if _, ok := r.Context().Value(themeKey{}).(string); ok && document(r) {
 		r.Header.Set("Accept-Encoding", "identity")

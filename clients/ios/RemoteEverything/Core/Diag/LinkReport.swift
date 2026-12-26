@@ -1,18 +1,5 @@
 import Foundation
 
-/// Why one connection is not answering.
-///
-/// "Offline" is one word for three different situations: this phone has no
-/// network, the gateway cannot be reached from where the phone stands, or the
-/// gateway is answering and refusing. Only the last one is about the deployment;
-/// the first is the phone's own business. Keeping the failure — not just a count
-/// of failures — is what lets a screen and a report say which one it is.
-///
-/// What the person does with this is copy it: an installation that cannot be
-/// reached is a question for whoever runs the gateway, and the answer has to
-/// travel. So the report carries what a reader needs and the phone happened to
-/// see, in that order: what this client is, what it was talking to, what went
-/// wrong, and what it knows about the network in between.
 struct LinkTrouble: Equatable {
     enum Kind: String, Equatable, CaseIterable {
         case noNetwork = "no_network"
@@ -74,7 +61,6 @@ struct LinkTrouble: Equatable {
     }
 }
 
-/// One failed probe, kept so a report can show a run rather than a moment.
 struct LinkAttempt: Equatable {
     let at: Date
     let kind: LinkTrouble.Kind
@@ -89,7 +75,6 @@ struct LinkAttempt: Equatable {
     }
 }
 
-/// A classified failure: what it was, and whatever the wire said about it.
 struct LinkFailure: Equatable {
     let kind: LinkTrouble.Kind
     let code: String?
@@ -109,10 +94,6 @@ struct LinkFailure: Equatable {
     }
 }
 
-/// Everything a report says, gathered where the platform can answer it: the
-/// version lines come from the build, the system line from the OS, the network
-/// line from the platform's own idea of the network, and the rest from what the
-/// client remembers about this connection.
 struct LinkReportInput {
     let appName: String
     let client: String
@@ -127,15 +108,10 @@ struct LinkReportInput {
     let time: (Date) -> String
 }
 
-/// How many failed probes a report keeps: enough to show a pattern, not a log.
 let LinkAttemptsKept = 4
 
-/// Longest exception message a report carries; the rest is noise about noise.
 private let DetailChars = 200
 
-/// Classifies one failure. `offline` is the platform's answer to "is there any
-/// network this phone could be using at all": with nothing to send on, every
-/// connection fails the same way, and that is worth saying before anything else.
 func classifyFailure(_ failure: Error, offline: Bool) -> LinkFailure {
     if offline {
         return LinkFailure(kind: .noNetwork, detail: describe(failure))
@@ -161,9 +137,6 @@ func classifyFailure(_ failure: Error, offline: Bool) -> LinkFailure {
     return LinkFailure(kind: .unknown, detail: describe(failure))
 }
 
-/// The deepest cause, named. "network failure" says nothing a reader can use;
-/// "SocketTimeoutException: timeout" says which hop stopped answering, and that
-/// is the difference between a guess and a report.
 func describe(_ failure: Error) -> String {
     var deepest = failure
     while true {
@@ -218,16 +191,11 @@ extension LinkTrouble.Kind {
         }
     }
 
-    /// What this kind of failure is called, in the language the app is in.
     func phrase(say: (String, String?) -> String) -> String {
         say(messageKey, nil)
     }
 }
 
-/// The report itself: one line per fact, each starting with a word for what the
-/// line is — a screen-reader's shape, and the shape a person pastes into a
-/// message without editing it first. `say` resolves a message key, with an
-/// argument when the key takes one.
 func buildLinkReport(input: LinkReportInput, say: (String, String?) -> String) -> String {
     let trouble = input.trouble
     var lines: [String] = []
@@ -237,8 +205,6 @@ func buildLinkReport(input: LinkReportInput, say: (String, String?) -> String) -
     lines.append("\(say(MessageKeys.DIAG_SYSTEM, nil)) \(input.system)")
     lines.append("\(say(MessageKeys.DIAG_CONNECTION, nil)) \(input.origin) · \(say(MessageKeys.DIAG_DEVICE_NAME, nil)) \(input.deviceName)")
 
-    // What is wrong, how long it has been wrong, and when it was last right:
-    // three facts that together say whether this is new or a state of affairs.
     var state: [String] = []
     state.append(trouble.kind.phrase(say: say))
     state.append(say(MessageKeys.DIAG_FAILURES, "\(trouble.attempts)"))
@@ -248,8 +214,6 @@ func buildLinkReport(input: LinkReportInput, say: (String, String?) -> String) -
     }
     lines.append("\(say(MessageKeys.DIAG_STATE, nil)) \(state.joined(separator: " · "))")
 
-    // The wire's own words, when there were any: a code and a status are what a
-    // gateway-side reader can look up, and the exception names the hop that failed.
     var cause: [String] = []
     if let detail = trouble.detail, !detail.isEmpty {
         cause.append(detail)

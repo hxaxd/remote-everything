@@ -2,27 +2,10 @@ import XCTest
 import Security
 @testable import RemoteEverything
 
-/// The behaviour all three clients share, asserted against the fixtures in
-/// `clients/behavior`: the same refusal is the same name, the same two gateways
-/// are one row, the same paths choose the same one, and the same catalog answer
-/// is the same screen. A client that stops agreeing with these fails here —
-/// which is the only way "the three clients behave alike" stays true.
-///
-/// The fixtures are descriptions, not wire messages: they carry prose the
-/// decoders here do not use, so they are read with `JSONSerialization`-free
-/// decoding of explicitly lenient DTOs. The strictness that matters — the wire's
-/// own — is asserted in `WireDecodingTests` and lives in the production
-/// decoders.
 final class BehaviorFixturesTests: XCTestCase {
-
-    // MARK: - Loading
-
-    /// This file lives at `<repo>/clients/ios/RemoteEverythingTests/`, so the
-    /// fixtures are four directories up and then `clients/behavior/fixtures`.
     private static func fixturesDirectory() -> URL {
         let thisFile = URL(fileURLWithPath: #filePath)
         var directory = thisFile.deletingLastPathComponent()
-        // RemoteEverythingTests -> ios -> clients -> the repository root.
         for _ in 0..<3 {
             directory = directory.deletingLastPathComponent()
         }
@@ -30,8 +13,6 @@ final class BehaviorFixturesTests: XCTestCase {
         if FileManager.default.fileExists(atPath: fixtures.path) {
             return fixtures
         }
-        // A build that placed this file elsewhere: walk up from the working
-        // directory looking for the same directory.
         var candidate = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
         for _ in 0..<6 {
             let probe = candidate.appendingPathComponent("clients/behavior/fixtures")
@@ -44,8 +25,6 @@ final class BehaviorFixturesTests: XCTestCase {
     private func fixtureData(_ name: String) throws -> Data {
         let url = BehaviorFixturesTests.fixturesDirectory().appendingPathComponent(name)
         guard FileManager.default.fileExists(atPath: url.path) else {
-            // A missing shared fixture must fail, never skip: skipping every
-            // cross-platform test is how a wrong path turns green.
             throw NSError(
                 domain: "BehaviorFixturesTests",
                 code: 1,
@@ -58,8 +37,6 @@ final class BehaviorFixturesTests: XCTestCase {
     private func fixture<T: Decodable>(_ type: T.Type, _ name: String) throws -> T {
         try JSONDecoder().decode(type, from: try fixtureData(name))
     }
-
-    // MARK: - errors.json
 
     private struct ErrorFixture: Decodable {
         struct Case: Decodable {
@@ -80,8 +57,6 @@ final class BehaviorFixturesTests: XCTestCase {
             XCTAssertEqual(entry.key, MessageKeys.forError(code), "for \(entry.code)")
         }
     }
-
-    // MARK: - nodes.json
 
     private struct NodesFixture: Decodable {
         struct IdentityEntry: Decodable {
@@ -144,8 +119,6 @@ final class BehaviorFixturesTests: XCTestCase {
             XCTAssertEqual(expected.pathCount, node.paths.count)
             let chosen = PathSelector.choose(node.paths)
             XCTAssertEqual(expected.chosenOrigin, chosen?.origin)
-            // What the link is called follows the gateway's declaration when it made
-            // one: a private address can still be a path that crosses the internet.
             if let want = expected.chosenLink {
                 XCTAssertEqual(want, chosen?.link.rawValue)
             }
@@ -153,7 +126,6 @@ final class BehaviorFixturesTests: XCTestCase {
         }
     }
 
-    // MARK: - paths.json
     private struct TLSFixture: Decodable {
         struct Pin: Decodable { let fingerprint:String; let publicKeyPin:String }
         struct Entry: Decodable { let certificate:String; let host:String; let trusted:Bool; let mismatch:Bool? }
@@ -243,8 +215,6 @@ final class BehaviorFixturesTests: XCTestCase {
         }
     }
 
-    // MARK: - cadence.json
-
     private struct CadenceFixture: Decodable {
         let nodeRefreshMs: Int
         let catalogRefreshMs: Int
@@ -258,9 +228,6 @@ final class BehaviorFixturesTests: XCTestCase {
         let requestTimeoutMs: Int
     }
 
-    /// A node list refreshed every minute on one platform and every five on
-    /// another is two products rather than one, so the numbers are the contract's
-    /// and this client's table is asserted against them.
     func testThePatienceIsTheOneAllThreeClientsShare() throws {
         let fixture = try fixture(CadenceFixture.self, "cadence.json")
         XCTAssertEqual(fixture.nodeRefreshMs, Cadence.nodeRefreshMs, "nodeRefreshMs")
@@ -274,8 +241,6 @@ final class BehaviorFixturesTests: XCTestCase {
         XCTAssertEqual(fixture.probeTimeoutMs, Cadence.probeTimeoutMs, "probeTimeoutMs")
         XCTAssertEqual(fixture.requestTimeoutMs, Cadence.requestTimeoutMs, "requestTimeoutMs")
     }
-
-    // MARK: - catalog.json
 
     private struct CatalogFixture: Decodable {
         struct Case: Decodable {
@@ -319,8 +284,6 @@ final class BehaviorFixturesTests: XCTestCase {
         }
     }
 
-    /// A node's state and an application's state have names too, and the shared
-    /// fixtures use them for screens and rows.
     func testTheStateNamesAreTheOnesTheFixturesUse() {
         XCTAssertEqual(MessageKeys.NODE_LAN, MessageKeys.forNodeStatus(.onlineLan))
         XCTAssertEqual(MessageKeys.NODE_TUNNEL, MessageKeys.forNodeStatus(.onlineTunnel))
@@ -333,14 +296,6 @@ final class BehaviorFixturesTests: XCTestCase {
         XCTAssertEqual(MessageKeys.APP_STOPPED, MessageKeys.forAppState(.stopped))
     }
 
-    // MARK: - message-keys.json
-
-    /// The vocabulary is the contract, and the xcstrings is how iOS renders it:
-    /// the catalog's keys must be exactly the shared set, complete in both
-    /// languages. (Swift cannot reflect over `MessageKeys`' static constants, so
-    /// the reverse direction — every constant has an entry — is enforced by the
-    /// other platforms' tests and by this one asserting the catalog has nothing
-    /// the fixture does not.)
     func testTheVocabularyIsTheOneTheFixtureNames() throws {
         let canonical = try JSONDecoder().decode([String].self, from: try fixtureData("message-keys.json"))
         XCTAssertEqual(Set(canonical).count, canonical.count, "the fixture lists a key twice")
@@ -363,7 +318,6 @@ final class BehaviorFixturesTests: XCTestCase {
     }
 
     private struct XCStringsCatalog: Decodable {
-        /// One language's answer to one key: `{ "stringUnit": { state, value } }`.
         struct Localization: Decodable {
             struct Unit: Decodable {
                 let state: String
@@ -385,12 +339,6 @@ final class BehaviorFixturesTests: XCTestCase {
         let strings: [String: Entry]
     }
 
-    /// The other direction of the test above: every constant `MessageKeys`
-    /// carries must name a key the fixture has, so the client cannot drift from
-    /// the vocabulary by adding, renaming or dropping a constant. Swift cannot
-    /// reflect over an enum's static constants, so they are read the way this
-    /// file already reads the repository — out of the source, which lives at
-    /// `<repo>/clients/ios/RemoteEverything/Core/Model/MessageKeys.swift`.
     func testEveryMessageKeysConstantIsAKeyTheFixtureNames() throws {
         let canonical = try JSONDecoder().decode([String].self, from: try fixtureData("message-keys.json"))
 
@@ -414,16 +362,12 @@ final class BehaviorFixturesTests: XCTestCase {
         XCTAssertFalse(declarations.isEmpty, "no constants found in \(sourceURL.path) — did the source move?")
         XCTAssertEqual(declarations.count, Set(declarations.map { $0.name }).count, "MessageKeys declares a constant twice")
 
-        // clients/README.md: the key set is the fixture's, exactly — the value
-        // each constant carries is the key, so the two sets must be one.
         XCTAssertEqual(
             Set(declarations.map { $0.value }),
             Set(canonical),
             "MessageKeys' keys are not the shared vocabulary"
         )
     }
-
-    // MARK: - web-app-prefs.json
 
     private struct WebAppPrefsFixture: Decodable {
         struct Defaults: Decodable {
@@ -436,10 +380,6 @@ final class BehaviorFixturesTests: XCTestCase {
         let userAgents: [String]
     }
 
-    /// The two choices one application's panel offers are the same two on every
-    /// client, in the same order, and an application nobody has touched gets the
-    /// same defaults: without this the three clients could store three different
-    /// vocabularies for the same two settings.
     func testThePerApplicationWebChoicesAreTheVocabularyTheFixtureNames() throws {
         let fixture: WebAppPrefsFixture = try fixture(WebAppPrefsFixture.self, "web-app-prefs.json")
         XCTAssertEqual(fixture.orientations, WebOrientation.allCases.map { $0.rawValue })

@@ -7,14 +7,6 @@ import android.content.Context
 import com.remoteeverything.app.R
 import com.remoteeverything.core.model.MessageKeys
 
-/**
- * The one place a canonical message key becomes a platform resource. A resource
- * carries the key's name with dots replaced by underscores (`pair.scan` →
- * `pair_scan`), and this table is the mapping kept by the behaviour test that
- * compares every MessageKeys constant against message-keys.json and both
- * languages' resources. A key without a resource fails here, loudly, rather
- * than rendering nothing.
- */
 @StringRes
 fun messageKey(key: String): Int = when (key) {
     MessageKeys.ACTION_ADD_NODE -> R.string.action_add_node
@@ -155,19 +147,11 @@ fun messageKey(key: String): Int = when (key) {
     else -> error("no resource for message key $key")
 }
 
-/** The key's sentence, in the device's language. */
 @Composable
 fun l10n(key: String): String = stringResource(messageKey(key))
 
-/** The key's sentence with arguments, in the device's language. */
 @Composable
 fun l10n(key: String, vararg args: Any): String = stringResource(messageKey(key), *args)
 
-/**
- * The same sentence, outside a composition: what the view model needs to write
- * text a person will paste somewhere (a report), where there is no recomposition
- * to hang a string on. The context must be one whose locale is the app's choice —
- * `LocaleHelper.wrap`.
- */
 fun l10n(context: Context, key: String, vararg args: Any): String =
     context.getString(messageKey(key), *args)

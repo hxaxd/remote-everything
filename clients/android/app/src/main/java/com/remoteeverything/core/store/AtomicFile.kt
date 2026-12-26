@@ -1,30 +1,23 @@
 package com.remoteeverything.core.store
 
 import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
-/**
- * A file that is replaced, never edited: the new contents are written beside it
- * and renamed over it, so a reader sees either the whole old file or the whole
- * new one. Anything that must survive being killed halfway is written this way.
- */
 object AtomicFile {
-
     fun write(file: File, contents: ByteArray) {
         file.parentFile?.mkdirs()
         val temporary = File(file.parentFile, file.name + ".new")
-        java.io.FileOutputStream(temporary).use { fos ->
-            fos.write(contents)
-            fos.flush()
-            fos.fd.sync()
-        }
-        if (!temporary.renameTo(file)) {
-            // Windows refuses a rename onto an existing file; replacing it first is
-            // still atomic enough: the old file is whole until the rename lands.
-            file.delete()
-            if (!temporary.renameTo(file)) {
-                temporary.delete()
-                throw java.io.IOException("could not replace ${file.name}")
+        try {
+            temporary.outputStream().use {
+                it.write(contents)
+                it.fd.sync()
             }
+            Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } catch (failure: IOException) {
+            temporary.delete()
+            throw failure
         }
     }
 
@@ -32,7 +25,7 @@ object AtomicFile {
 
     fun delete(file: File) {
         if (file.exists() && !file.delete()) {
-            throw java.io.IOException("could not delete ${file.name}")
+            throw IOException("could not delete ${file.name}")
         }
     }
 }

@@ -21,17 +21,8 @@ import (
 	setupcodec "github.com/hxaxd/remote-everything/internal/protocol/setup"
 )
 
-// invitationRecord is one invitation an operator handed out. It is for one node:
-// an invitation opens a door to one machine, and redeeming it is what puts that
-// node on the device it was issued for.
 type invitationRecord struct {
-	Schema int `json:"schema"`
-	// Kind is how the invitation was redeemed, written when it was: a
-	// certificate redemption handed a device its credential and keeps it, so
-	// the same device can fetch that credential again; a web redemption
-	// admitted a browser that authenticates by the client id it keeps, and
-	// keeps nothing. An invitation that has not been redeemed is not either
-	// yet, so the kind is empty until it is.
+	Schema                 int    `json:"schema"`
 	Kind                   string `json:"kind"`
 	TokenHash              string `json:"token_hash"`
 	NodeID                 string `json:"node_id"`
@@ -151,11 +142,6 @@ func (service *Trust) issueInvitation(ttl time.Duration, node gatewaycore.Node, 
 	return service.issueInvitationReplacing(ttl, node, name, qrFile, "", output)
 }
 
-// setupURI renders the URI an invitation is delivered in. The gateway renders it
-// because it describes the gateway: where its clients dial it is what it recorded
-// for itself, which machine the invitation opens is the node it was issued for,
-// and which certificate they must expect is a property of the entrance, not of the
-// invitation.
 func (service *Trust) setupURI(node gatewaycore.Node, invitation string) (string, error) {
 	fingerprint, keyPin := "", ""
 	if service.certificate != nil {
@@ -203,8 +189,6 @@ func (service *Trust) issueRenewalInvitation(ttl time.Duration, node gatewaycore
 	if err != nil || record.Status != "approved" {
 		return errors.New("approved device not found")
 	}
-	// A renewal replaces the credential and nothing else: the device keeps the
-	// nodes it holds, so this invitation opens one it already has.
 	if !slices.Contains(record.Nodes, node.ID) {
 		return errors.New("the device does not hold that node")
 	}
@@ -232,10 +216,6 @@ func (service *Trust) restoreReplacedDevice(record invitationRecord) error {
 	return service.writeDeviceRecord(replaced)
 }
 
-// cleanupExpiredState is where the store's housekeeping lives: invitations that
-// ran out are removed, and with them the pending devices that never finished
-// pairing against them. A gateway sweeps when it opens, so a command or a server
-// always starts from a store no dead invitation is still holding.
 func (service *Trust) cleanupExpiredState() error {
 	now := time.Now().UTC()
 	referencedPending := map[string]bool{}

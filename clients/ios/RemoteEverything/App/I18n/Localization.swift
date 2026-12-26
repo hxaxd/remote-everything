@@ -1,13 +1,6 @@
 import Foundation
 
-/// The app's language, and how a string is found.
-///
-/// The system's first choice decides what "follow the system" means (Chinese if
-/// it is Chinese, English otherwise), and a choice made in S5 is applied to the
-/// bundle immediately — not on the next launch. The lookup itself goes through
-/// this one function so a screen never finds a string some other way.
 enum Localization {
-
     private(set) static var bundle: Bundle = .main
 
     static func apply(_ language: Language) {
@@ -20,23 +13,16 @@ enum Localization {
     }
 }
 
-/// Looks up one semantic key in the current language.
 func l10n(_ key: String) -> String {
     NSLocalizedString(key, tableName: nil, bundle: Localization.bundle, value: key, comment: "")
 }
 
-/// Looks up a key that carries format specifiers ("%1$@", "%1$d").
-/// Strings arrive as objects, so the catalog must say %@; %s reads the Swift
-/// String as a C string pointer and crashes.
+// Use %@ for Swift strings. %s would treat the object as a C string pointer.
 func l10n(_ key: String, _ first: CVarArg, _ rest: CVarArg...) -> String {
     String(format: l10n(key), arguments: [first] + rest)
 }
 
-/// The code → copy mapping of ui-contract §3, spelled by `MessageKeys`: the
-/// code decides which name is said, and the catalog decides how this client
-/// says it. The prose the gateway sends is never read.
 enum ErrorText {
-
     static func text(for code: ErrorCode) -> String {
         l10n(MessageKeys.forError(code))
     }
@@ -45,7 +31,6 @@ enum ErrorText {
         MessageKeys.forError(code)
     }
 
-    /// The network layer has no code: it is not a refusal, it is an absence.
     static var network: String { l10n(MessageKeys.ERROR_NETWORK) }
 
     static func text(for failure: PairingFailure) -> String {
@@ -57,7 +42,6 @@ enum ErrorText {
     }
 }
 
-/// The light notices of ui-contract §3.
 enum NoticeText {
     static func text(for notice: Notice) -> String {
         switch notice {

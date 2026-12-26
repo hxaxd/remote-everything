@@ -1,33 +1,21 @@
 import Foundation
 import Security
 
-/// What a client can learn from a certificate before trusting it: its
-/// fingerprint, the digest of its public key, and whether that key is the one
-/// the invitation pinned.
 enum CertificateInspection {
-
     static func certificateData(_ certificate: SecCertificate) -> Data {
         SecCertificateCopyData(certificate) as Data
     }
 
-    /// SHA-256 of the DER certificate, lowercase hex.
     static func fingerprint(of certificate: SecCertificate) -> String {
         Digest.sha256Hex(certificateData(certificate))
     }
 
-    /// Base64 of the SHA-256 digest of the certificate's SubjectPublicKeyInfo —
-    /// what the setup URI calls `public_key_pin`. It survives a renewal that
-    /// keeps the key, which a fingerprint does not.
     static func publicKeyPin(of certificate: SecCertificate) -> String? {
         guard let spki = subjectPublicKeyInfo(of: certificate) else { return nil }
         return Digest.base64(Digest.sha256(spki))
     }
 
-    /// The `subjectPublicKeyInfo` field of an X.509 certificate, verbatim: the
-    /// DER element with its tag and length, which is what the digest is taken
-    /// over. It is read by walking the certificate's own structure — a hard-coded
-    /// prefix per key type would only be right for the key types it was written
-    /// for.
+    // The pin covers the entire DER SubjectPublicKeyInfo, including its tag and length.
     static func subjectPublicKeyInfo(of certificate: SecCertificate) -> Data? {
         let bytes = [UInt8](certificateData(certificate))
         guard let outer = element(in: bytes, at: 0), outer.tag == 0x30 else { return nil }
@@ -80,17 +68,7 @@ enum CertificateInspection {
     }
 }
 
-/// How a gateway whose certificate nothing signed is trusted: by the pin its
-/// invitation carried. The public key pin is the primary one — it survives a
-/// renewal that keeps the key — and the certificate fingerprint is the fallback
-/// for a gateway that generated its key and certificate together.
-///
-/// Expiry and the certificate covering the host still have to hold: the leaf is
-/// made the only anchor and the trust is evaluated against the policy the
-/// TLS stack attached, so it is still the system saying yes, not this code.
-/// A pin that does not match is a failed connection with no way to continue.
 enum PinnedTrust {
-
     static func evaluate(_ trust: SecTrust, pin: ServerPin) -> Bool {
         guard let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate],
               let leaf = chain.first

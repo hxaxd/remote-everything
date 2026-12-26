@@ -1,25 +1,5 @@
 #!/usr/bin/env bash
-# Remote Everything frps 隧道健康检查（云端兜底）
-#
-# 本文件是模板：{{FRPS_ADDRESS}} / {{TUNNEL_ADDRESSES}} 由同目录 install.sh
-# 在安装时按当前部署渲染替换，请勿直接运行仓库中的副本。
-#
-# 背景：本机 frpc <-> 云端 frps 的 FRP 隧道周期性楔死（frps 进程活着但
-# 登录握手无响应），2026-07-23 / 08-03 / 08-05 三次复发，只能重启 frps 恢复。
-# 本脚本兜底：定时探活，失败则重启 frps，目标是把故障时间压到分钟级。
-#
-# 看的是谁，才重启谁：动作是重启 frps，判据就必须落在 frps 上。
-#   * frps 自己的端口都连不上 -> frps 不在了 -> 失败
-#   * 所有节点的隧道都不通   -> 共享路径整体不可达 -> 按恢复启发式记失败
-#   * 只有部分节点不通       -> 只记可达性，不触发重启
-# 这套判据不能证明故障一定在 frps：所有节点关机也会触发。完整名单可避免
-# 只探一条离线隧道、遗漏仍然健康路径的误判。恢复策略与实例管理见
-# skills/remote-everything-install/references/frps-healthcheck.md。
-#
-# 判定逻辑（两层防误杀）：
-#   * 探活失败后等待 5s 重试一次，两次都失败才动作（防瞬时抖动误杀）
-#   * 连续失败才重启：第 1 次失败只记数，第 2 次失败才 systemctl restart，
-#     并在重启成功后清零计数。启动初期/刚重启过的 frps 短暂失败不触发循环重启。
+# 由 install.sh 渲染。部分节点离线不重启共享服务，全部关机时也会触发恢复。
 set -u
 
 INSTALL_ID="{{INSTALLATION_ID}}"
@@ -37,19 +17,15 @@ log() {
     printf '%s [healthcheck] %s\n' "$(date '+%Y-%m-%d %H:%M:%S %z')" "$*" >> "$LOG_FILE"
 }
 
-# frps 自己的端口：TCP 连得上就说明它在这台机器上还在接受连接。这里要的只是连通性，
-# 不是 HTTP —— 那个端口说的是 frp 协议，所以用 bash 的 /dev/tcp，不用 curl。
+# frps 端口使用 FRP 协议，只探测 TCP 连接。
 probe_frps() {
     timeout "$PROBE_TIMEOUT" bash -c "exec 3<>/dev/tcp/${FRPS_ADDRESS%:*}/${FRPS_ADDRESS##*:}" 2>/dev/null
 }
 
-# 一条隧道：探活成功返回 0；curl 退出码非 0 即失败（超时/拒连/5xx 都算）
 probe_tunnel() {
     curl -fsS -o /dev/null --max-time "$PROBE_TIMEOUT" "http://$1/__remote_everything/apps"
 }
 
-# probe 是这次的判据：frps 自己不在，或它这条共享隧道整体不通，才算失败。
-# 把结论写进 PROBE_DETAIL，供日志说明是谁的问题。
 probe() {
     local address reachable=0 total=0
     if ! probe_frps; then
@@ -65,8 +41,6 @@ probe() {
         fi
     done
     if [ "$total" -eq 0 ]; then
-        # 没有隧道可探（安装期要求至少一条，走到这里说明部署被手工改过）：那时
-        # frps 自己在不在就是全部的判据。
         PROBE_DETAIL=""
         return 0
     fi
@@ -93,7 +67,6 @@ read_failures() {
     fi
 }
 
-# 并发保护：防止上一个探测还没跑完、下一个又进来（锁最长 4 分钟自动释放）
 mkdir -p "$STATE_DIR" "$(dirname "$LOCK_FILE")" || exit 1
 exec 9>"$LOCK_FILE"
 flock -w 240 9 || { log "WARN: could not acquire lock (another run in progress?), skipping"; exit 0; }

@@ -1,5 +1,3 @@
-// Parsing and normalising gateway origins according to RFC 3986.
-
 export const DEFAULT_TLS_PORT: number = 443;
 
 function authorityOf(urlOrOrigin: string): string {
@@ -26,7 +24,6 @@ function firstIndexOf(text: string, needles: string[]): number {
   return found;
 }
 
-/** The host with brackets intact for IPv6 (e.g. "[::1]" or "gw.example.com"). */
 export function hostOf(urlOrOrigin: string): string {
   const authority: string = authorityOf(urlOrOrigin);
   if (authority.startsWith('[')) {
@@ -37,7 +34,6 @@ export function hostOf(urlOrOrigin: string): string {
   return colon < 0 ? authority : authority.substring(0, colon);
 }
 
-/** The hostname without brackets for IPv6 (e.g. "::1" or "gw.example.com"). */
 export function hostnameOf(urlOrOrigin: string): string {
   const authority: string = authorityOf(urlOrOrigin);
   if (authority.startsWith('[')) {
@@ -48,7 +44,6 @@ export function hostnameOf(urlOrOrigin: string): string {
   return colon < 0 ? authority : authority.substring(0, colon);
 }
 
-/** The port an origin carries, or DEFAULT_TLS_PORT (443) when none is specified. */
 export function portOf(origin: string): number {
   const authority: string = authorityOf(origin);
   if (authority.startsWith('[')) {

@@ -45,56 +45,31 @@ const (
 	nodeTunnelPort = tunnelbootstrap.NodeTunnelPort
 )
 
-// lanState is the LAN entrance's state: the same gateway state every entrance
-// records, plus what only an entrance that fronts its own clients needs. It
-// lives in the entrance's own root — the entrance is a service of its own, and
-// the nodes it serves are separate services that may well be separate machines.
 type lanState struct {
 	gatewaycore.State
-	LAN          lanCertificate   `json:"lan"`
-	Applications []lanApplication `json:"applications"`
-	// ApplicationsHost is where this entrance's applications listen: an address
-	// of this machine, or the wildcard address, which is what an operator who
-	// wants to open an application from the machine itself as much as from a
-	// phone asks for. Empty means the entrance was told nothing, and then its
-	// applications listen wherever the entrance itself listens.
-	ApplicationsHost string `json:"applications_host"`
-	RequireApproval  bool   `json:"require_approval,omitempty"`
+	LAN              lanCertificate   `json:"lan"`
+	Applications     []lanApplication `json:"applications"`
+	ApplicationsHost string           `json:"applications_host"`
+	RequireApproval  bool             `json:"require_approval,omitempty"`
 }
 
-// lanApplication is one application of one node as this entrance serves it: the
-// port it answers on, which together with the host this entrance recorded is the
-// whole of that application's origin. The port is recorded here rather than
-// derived, because an application's origin is where a browser keeps everything it
-// remembers about that application: an origin that moved between restarts would
-// leave that behind, and the application would come back to itself empty.
+// Persist the port because browser storage belongs to the application’s origin.
 type lanApplication struct {
 	NodeID string `json:"node_id"`
 	AppID  string `json:"app_id"`
 	Port   int    `json:"port"`
 }
 
-// validPort is the shape of a port an application is served on: one this project
-// allocates from, because a port below that is one an unprivileged process cannot
-// hold in the first place.
 func validPort(port int) bool {
 	return port >= 1024 && port <= 65535
 }
 
-// lanCertificate is the half of the state that is LAN-specific: the TLS identity
-// the entrance's clients pinned when they paired. The host its clients dial is
-// the origin the shared state records, and the certificate this entrance serves
-// is the one that origin's host has to resolve to. Where the nodes are is not
-// here: each node carries its own address, because an entrance serves as many as
-// it was given.
 type lanCertificate struct {
 	CertificateFingerprint string `json:"certificate_fingerprint"`
 	CertificateFile        string `json:"certificate_file"`
 	PrivateKeyFile         string `json:"private_key_file"`
 }
 
-// validLANHost is the shape an entrance's own host may have: the IPv4 address or
-// the name clients reach it by, which is also what its certificate must cover.
 func validLANHost(host string) bool {
 	if host == "" {
 		return false
@@ -103,8 +78,6 @@ func validLANHost(host string) bool {
 	return (ip != nil && ip.To4() != nil) || (ip == nil && validDNSName.MatchString(host))
 }
 
-// host is the hostname or address this entrance serves and its certificate
-// covers: the host half of the origin clients dial.
 func (state lanState) host() (string, error) {
 	parsed, err := url.Parse(state.Origin)
 	if err != nil || parsed.Hostname() == "" {
@@ -113,16 +86,10 @@ func (state lanState) host() (string, error) {
 	return parsed.Hostname(), nil
 }
 
-// listener returns the address the entrance serves its clients on.
 func (state lanState) listener() (string, error) {
 	return state.Address(listenerName)
 }
 
-// applicationsHost is where this entrance's applications listen. An entrance that
-// was told an address serves them there — an operator who wants to open an
-// application from the machine itself says the wildcard address, and one who
-// wants them nowhere else says the address the entrance is reached at — and an
-// entrance that was told nothing serves them wherever it serves everything else.
 func (state lanState) applicationsHost() (string, error) {
 	if state.ApplicationsHost != "" {
 		return state.ApplicationsHost, nil
@@ -138,7 +105,6 @@ func (state lanState) applicationsHost() (string, error) {
 	return host, nil
 }
 
-// ensureFRPS reserves and records an FRPS listener if one is not already present.
 func (state *lanState) ensureFRPS() error {
 	for _, l := range state.Listeners {
 		if l.Name == "frps" {
@@ -157,9 +123,6 @@ func (state lanState) save(root string) error {
 	return jsonfile.Write(filepath.Join(root, lanStateFile), state, 0o600)
 }
 
-// validate checks the part of the state that only a LAN entrance has; the rest
-// is checked by the shared gateway state, which also checks that each node sits
-// at a concrete address this entrance can dial.
 func (state lanState) validate() error {
 	listenAddress, err := state.listener()
 	if err != nil {
@@ -181,11 +144,6 @@ func (state lanState) validate() error {
 		!validLANCertificateFile.MatchString(state.LAN.CertificateFile) || !validLANKeyFile.MatchString(state.LAN.PrivateKeyFile) {
 		return errors.New("invalid LAN state")
 	}
-	// Each application is served on a port of its own, for a node this entrance
-	// serves: two entries sharing a port would answer for each other, and an origin
-	// for a node that is gone reaches nothing. Whether a node still runs an
-	// application is not this state's to say — that belongs to that node, and this
-	// entrance serves what it was opened for.
 	seenApplications := map[string]bool{}
 	seenApplicationPorts := map[int]bool{}
 	for _, application := range state.Applications {
@@ -305,8 +263,6 @@ func generateLANCertificate(host string, validDays int) (*x509.Certificate, []by
 		pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}), nil
 }
 
-// runLANNode runs the `node` command of this entrance's command line, which is
-// the lifecycle every gateway shares over what only this shape contributes.
 func runLANNode(parts []string, output io.Writer) error {
 	return entrance.RunNode(parts, openLANNodes, output)
 }
@@ -337,8 +293,6 @@ func repairLANPorts(root string) (lanInitResult, error) {
 	if err != nil {
 		return lanInitResult{}, err
 	}
-	// The port is part of the origin clients dial, so moving the port moves the
-	// origin with it.
 	_, port, _ := net.SplitHostPort(listenAddress)
 	host, err := state.host()
 	if err != nil {
@@ -414,31 +368,19 @@ type lanInitConfig struct {
 	tunnel          bool
 }
 
-// LANInitOption configures LAN initialization.
 type LANInitOption func(*lanInitConfig)
 
-// WithRequireApproval configures whether the gateway requires administrator approval
-// for newly paired devices.
 func WithRequireApproval(require bool) LANInitOption {
 	return func(c *lanInitConfig) { c.requireApproval = require }
 }
 
-// WithTunnel configures whether the gateway allocates an FRPS tunnel listener and
-// generates tunnel credentials.
 func WithTunnel(tunnel bool) LANInitOption {
 	return func(c *lanInitConfig) { c.tunnel = tunnel }
 }
 
-// reconcileLANState writes the state for an entrance that is being initialized.
-// The entrance's own identity, host and certificate are what its clients were
-// paired with, so they must be the ones already in place. Where its applications
-// listen is the operator's to change — it is an address of this machine and not
-// part of what a client was paired with — so being told one is what records it.
 func reconcileLANState(root, host, applicationsHost, installationID, fingerprint, certificateFile, keyFile string, requireApproval, tunnel bool) (lanState, error) {
 	state, err := loadLANState(root)
 	if errors.Is(err, os.ErrNotExist) {
-		// This entrance is what its clients dial, so its origin is its own host
-		// and the port it just allocated.
 		preferences := []gatewaycore.ListenerPreference{
 			{Name: listenerName, Host: "0.0.0.0", PreferredPort: listenerPort},
 		}
@@ -473,10 +415,6 @@ func reconcileLANState(root, host, applicationsHost, installationID, fingerprint
 	} else if existingHost, hostErr := state.host(); hostErr != nil || existingHost != host || state.LAN.CertificateFingerprint != fingerprint || state.LAN.CertificateFile != certificateFile || state.LAN.PrivateKeyFile != keyFile {
 		return lanState{}, errors.New("existing LAN state does not match host or certificate")
 	} else {
-		// Whether an invitation is the whole of the admission is the operator's
-		// to state, and init is where they state it: saying nothing says it is
-		// off, the same way being told no address says applications listen
-		// wherever the entrance does.
 		state.RequireApproval = requireApproval
 		if tunnel {
 			if err := state.ensureFRPS(); err != nil {
@@ -519,9 +457,6 @@ func initializeLAN(root, host, applicationsHost string, validDays int, opts ...L
 	if !filepath.IsAbs(root) {
 		return lanInitResult{}, errors.New("state path must be absolute")
 	}
-	// The state directory is this entrance's own, and the operator names it here
-	// for the first time: it is created the way the other shapes create theirs,
-	// rather than requiring a directory that does not exist yet.
 	if err := os.MkdirAll(filepath.Clean(root), 0o700); err != nil {
 		return lanInitResult{}, err
 	}
@@ -580,21 +515,16 @@ func initializeLAN(root, host, applicationsHost string, validDays int, opts ...L
 	return withLANTunnel(lanInitResult{
 		OK: true, InstallationID: state.InstallationID, ListenAddress: listenAddress, Origin: state.Origin,
 		CertificateFingerprint: state.LAN.CertificateFingerprint, PublicKeyPin: devicecore.PublicKeyPin(certificate),
-		// The address the applications listen on as it now stands, which is the
-		// wildcard address until an operator says otherwise.
 		ApplicationsHost: applicationsListen,
 		RequireApproval:  state.RequireApproval,
 	}, root, state), nil
 }
 
-// lanNodes is the LAN entrance's state as the node lifecycle sees it: the
-// shape's part of the work every gateway shares.
 type lanNodes struct {
 	root  string
 	state lanState
 }
 
-// openLANNodes opens the LAN entrance's state for a node command.
 func openLANNodes(root string) (entrance.NodeShape, error) {
 	return &lanNodes{root: root}, nil
 }
@@ -625,10 +555,6 @@ func (nodes *lanNodes) Trust() (*devicecore.Trust, error) {
 	return openLANTrust(nodes.root, state, gateway)
 }
 
-// PlaceNode is where a node of this entrance lives: where the operator points
-// — that machine's own address on the network — or, when they point nowhere,
-// this entrance's own tunnel, whose listener is recorded with the node it
-// serves.
 func (nodes *lanNodes) PlaceNode(nodeID, address string) (gatewaycore.State, entrance.Placement, error) {
 	if address != "" {
 		if !netaddr.ValidUnicast(address) {
@@ -646,9 +572,6 @@ func (nodes *lanNodes) PlaceNode(nodeID, address string) (gatewaycore.State, ent
 	if _, err := tunnelbootstrap.EnsureServerMaterial(material); err != nil {
 		return gatewaycore.State{}, entrance.Placement{}, err
 	}
-	// A node that is already here keeps the address it was added with: the
-	// tunnel agent on its machine publishes that port, and moving it would
-	// take the node out of reach until that machine is told.
 	where := ""
 	if existing, ok := nodes.state.FindNode(nodeID); ok {
 		where = existing.Address
@@ -658,17 +581,11 @@ func (nodes *lanNodes) PlaceNode(nodeID, address string) (gatewaycore.State, ent
 	return nodes.state.State, entrance.Placement{Address: where, Tunnel: &material}, nil
 }
 
-// TookNodeAway takes the origins of the removed node's applications with it:
-// a mapping kept for a node this entrance does not serve describes less than
-// the state did.
 func (nodes *lanNodes) TookNodeAway(nodeID string) error {
 	nodes.state.Applications = withoutApplicationsOf(nodes.state.Applications, nodeID)
 	return nil
 }
 
-// TunnelMaterial is this entrance's tunnel material. An entrance whose state
-// records no tunnel listener has none, and says so rather than bringing one
-// into existence.
 func (nodes *lanNodes) TunnelMaterial() (tunnelbootstrap.GatewayMaterial, error) {
 	state, err := loadLANState(nodes.root)
 	if err != nil {
@@ -680,33 +597,23 @@ func (nodes *lanNodes) TunnelMaterial() (tunnelbootstrap.GatewayMaterial, error)
 	return tunnelbootstrap.EnsureGatewayMaterial(nodes.root, state.InstallationID)
 }
 
-// addLANNode records one more node this entrance serves and hands its machine
-// the identity bundle it binds this entrance with.
 func addLANNode(root, name, nodeID, nodeAddress, link, bootstrapDir string) (entrance.NodeResult, error) {
 	return entrance.AddNode(&lanNodes{root: root}, root, name, nodeID, nodeAddress, link, bootstrapDir)
 }
 
-// removeLANNode takes a node out of this entrance.
 func removeLANNode(root, nodeValue string) (entrance.NodeRemoveResult, error) {
 	return entrance.RemoveNode(&lanNodes{root: root}, root, nodeValue)
 }
 
-// renewLANNodeToken replaces the control token of a node this entrance serves
-// and hands that machine the bundle carrying it.
 func renewLANNodeToken(root, nodeValue, bootstrapDir string) (entrance.TokenRenewResult, error) {
 	return entrance.RenewNodeToken(&lanNodes{root: root}, root, nodeValue, bootstrapDir)
 }
 
-// renewLANTunnelIdentity issues a fresh client identity for the tunnel into
-// the handover bundle the operator already carries to the node machine.
 func renewLANTunnelIdentity(root, nodeBootstrap string) (entrance.TunnelRenewResult, error) {
 	return entrance.RenewTunnelIdentity(&lanNodes{root: root}, root, nodeBootstrap)
 }
 
-// renewLANCertificate replaces the certificate this entrance serves with. What
-// clients pinned was that certificate, so renewing it is what breaks them: the
-// paired devices a client remembers are the credentials it still holds, but the
-// gateway it dials is a new one and it has to be told so, with a new invitation.
+// Renewing the pinned certificate requires a new invitation on each paired device.
 func renewLANCertificate(root string, validDays int) (lanInitResult, error) {
 	if validDays < 1 || validDays > 3650 {
 		return lanInitResult{}, errors.New("invalid LAN certificate renewal arguments")

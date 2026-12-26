@@ -1,9 +1,9 @@
+import Combine
 import Foundation
 import UIKit
 
 @MainActor
 final class PairingSession: ObservableObject {
-
     @Published var isAddingNode = false
     @Published var addNodeText = ""
     @Published private(set) var invitation: SetupURI.Invitation?
@@ -180,13 +180,7 @@ final class PairingSession: ObservableObject {
         }
     }
 
-    /// The sheet belongs to the attempt it is showing: a fresh invitation or a
-    /// retry may have replaced this attempt while it was in flight, and an
-    /// answer arriving late must not wipe the new attempt's input or fail a
-    /// pairing the user did not ask about. The durable half of an outcome is
-    /// committed above either way; only the attempt the user is still on may
-    /// reset the sheet it sits on. The attempt is a class instance, so identity
-    /// is reference equality, not value equality.
+    // A late response belongs to the invitation that started it, even if another sheet is already open.
     private func finishIfCurrent(_ attempt: PairingCoordinator.Attempt) {
         guard pairingAttempt === attempt else { return }
         finishPairingSheet()
@@ -223,11 +217,6 @@ final class PairingSession: ObservableObject {
         }
     }
 
-    /// Forgetting a gateway takes the pairing still waiting on it with it: the
-    /// staged row leaves the list, and the file that would have resumed it — and
-    /// the credential it names — go too, exactly as an expired stage does in
-    /// `resumeStagedSetups`. The coordinator owns the stage store, so the
-    /// discard goes through it; the row removal is the controller's.
     @discardableResult
     func discardStagedSetups(origin: String) -> Bool {
         var removed = false

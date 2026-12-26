@@ -1,8 +1,3 @@
-// The node lifecycle of a gateway: what adding a node, removing one, renewing
-// its token and renewing its tunnel identity mean, written once and run by
-// both shapes. Recording and delivering an identity is the same work whoever
-// the gateway is; what a shape contributes is where it places the node it is
-// given, and what it takes with a node it loses — the rest it is told here.
 package entrance
 
 import (
@@ -17,10 +12,9 @@ import (
 	"github.com/hxaxd/remote-everything/internal/backplane/tunnelbootstrap"
 	"github.com/hxaxd/remote-everything/internal/gateway/devicecore"
 	"github.com/hxaxd/remote-everything/internal/gateway/gatewaycore"
+	"github.com/hxaxd/remote-everything/internal/protocol/wire"
 )
 
-// NodeResult is what adding a node reports: where the gateway recorded it,
-// what it was handed, and that serving it waits for a restart.
 type NodeResult struct {
 	OK                      bool   `json:"ok"`
 	State                   string `json:"state"`
@@ -34,8 +28,6 @@ type NodeResult struct {
 	RestartRequired         bool   `json:"restart_required"`
 }
 
-// NodeRemoveResult is what removing a node reports, including the devices it
-// was taken out of.
 type NodeRemoveResult struct {
 	OK              bool     `json:"ok"`
 	State           string   `json:"state"`
@@ -46,7 +38,6 @@ type NodeRemoveResult struct {
 	RestartRequired bool     `json:"restart_required"`
 }
 
-// TokenRenewResult is what replacing a node's control token reports.
 type TokenRenewResult struct {
 	OK              bool   `json:"ok"`
 	State           string `json:"state"`
@@ -57,7 +48,6 @@ type TokenRenewResult struct {
 	RestartRequired bool   `json:"restart_required"`
 }
 
-// TunnelRenewResult is what issuing a fresh tunnel identity reports.
 type TunnelRenewResult struct {
 	OK                      bool   `json:"ok"`
 	InstallationID          string `json:"installation_id"`
@@ -68,55 +58,21 @@ type TunnelRenewResult struct {
 	TunnelIssuerDN          string `json:"tunnel_issuer_dn"`
 }
 
-// Placement is where a node being added is reached, and what its handover
-// bundle carries beside the identity.
 type Placement struct {
-	// Address is where this gateway will reach the node.
 	Address string
-	// Tunnel, when set, is the gateway's tunnel material: the node arrives
-	// over this gateway's own tunnel, and its bundle also carries the client
-	// identity and token the agent on its machine runs on.
-	Tunnel *tunnelbootstrap.GatewayMaterial
+	Tunnel  *tunnelbootstrap.GatewayMaterial
 }
 
-// NodeShape is what a gateway shape contributes to the node lifecycle: how its
-// state is read and written, where a node being added is placed, and what a
-// removed node takes from it that only it knows. The lifecycle's part — the
-// record, the delivery, the order things are written in — is not the shape's.
 type NodeShape interface {
-	// State reads this shape's state as the gateway state the lifecycle edits.
 	State() (gatewaycore.State, error)
-	// Save writes the gateway state given in it back into this shape's own
-	// state, with whatever else the shape keeps around it.
 	Save(gatewaycore.State) error
-	// Trust opens the device trust of this gateway, for the remove that takes
-	// the node out of every device it was granted. It is called while the node
-	// is still served, because it is the gateway of that moment that answers
-	// for it.
+	// Open trust while the node still exists so all device grants can be withdrawn.
 	Trust() (*devicecore.Trust, error)
-	// PlaceNode decides where a node being added is reached and what its
-	// bundle carries, and returns the state the node is to be recorded into —
-	// placing a node can be what gives the state something to record, such as
-	// the tunnel listener the node arrives through. It runs before the
-	// identity is delivered, so a shape that cannot place the node stops the
-	// add before anything is written.
 	PlaceNode(nodeID, address string) (gatewaycore.State, Placement, error)
-	// TookNodeAway is the shape's part of a remove: what only it knows to take
-	// with the node. What the lifecycle takes regardless — the record, the
-	// devices' grants, the control token — is not the shape's to repeat.
 	TookNodeAway(nodeID string) error
-	// TunnelMaterial is this gateway's tunnel material, for the renew that
-	// hands a node's agent a fresh identity. A shape with no tunnel has none
-	// to renew, and says so.
 	TunnelMaterial() (tunnelbootstrap.GatewayMaterial, error)
 }
 
-// AddNode records one more node this gateway serves and hands its machine the
-// identity bundle it binds the gateway with. The address is the shape's to
-// state, and it is stated before anything is written: a node delivered and
-// not recorded is one nobody was told about, while a node recorded and not
-// delivered is one the gateway cannot reach. The state is saved last, so an
-// add that fails partway leaves the state as it was and one thing to repeat.
 func AddNode(shape NodeShape, root, name, nodeID, address, link, bootstrapDir string) (NodeResult, error) {
 	if !filepath.IsAbs(bootstrapDir) {
 		return NodeResult{}, errors.New("node bootstrap path must be absolute")
@@ -124,7 +80,7 @@ func AddNode(shape NodeShape, root, name, nodeID, address, link, bootstrapDir st
 	nodeID = strings.ToLower(strings.TrimSpace(nodeID))
 	name = strings.TrimSpace(name)
 	link = strings.ToLower(strings.TrimSpace(link))
-	if !gatewaycore.ValidNodeName(name) {
+	if !wire.ValidNodeName(name) {
 		return NodeResult{}, errors.New("invalid node name")
 	}
 	if link != "" && !gatewaycore.ValidNodeLink(link) {
@@ -137,10 +93,6 @@ func AddNode(shape NodeShape, root, name, nodeID, address, link, bootstrapDir st
 	if err != nil {
 		return NodeResult{}, err
 	}
-	// What the link is called follows the operator's word when they give one, and
-	// this gateway's own answer when they do not: a node this gateway carries over
-	// its own tunnel is a tunnel, and one it dials where it stands is local. Only
-	// the operator knows what a link costs the person using it, so their word wins.
 	if link == "" {
 		if placement.Tunnel != nil {
 			link = gatewaycore.NodeLinkTunnel
@@ -173,11 +125,7 @@ func AddNode(shape NodeShape, root, name, nodeID, address, link, bootstrapDir st
 	}, nil
 }
 
-// RemoveNode takes a node out of this gateway: it stops serving it, it stops
-// reaching it, and nothing a device holds says it may reach it any more. The
-// trust is opened while the node is still served; after that the state goes
-// first — a node the gateway no longer serves is unrouted at once, and what is
-// left behind by a failure, a device's list or a token file, reaches nothing.
+// RemoveNode drops the route before deleting grants and tokens so a partial cleanup cannot restore access.
 func RemoveNode(shape NodeShape, root, nodeValue string) (NodeRemoveResult, error) {
 	state, err := shape.State()
 	if err != nil {
@@ -214,12 +162,7 @@ func RemoveNode(shape NodeShape, root, nodeValue string) (NodeRemoveResult, erro
 	}, nil
 }
 
-// RenewNodeToken replaces the control token of a node this gateway serves and
-// hands that machine the bundle carrying it. Which node it is, and where it
-// is, do not change: this is for the machine that was given a token and should
-// not have it any more. The state does not change — the node is the same node
-// — so it is not written again; what changes is the token, and the bundle that
-// carries it.
+// RenewNodeToken replaces only the control token and its handover bundle.
 func RenewNodeToken(shape NodeShape, root, nodeValue, bootstrapDir string) (TokenRenewResult, error) {
 	if !filepath.IsAbs(bootstrapDir) {
 		return TokenRenewResult{}, errors.New("node bootstrap path must be absolute")
@@ -241,11 +184,7 @@ func RenewNodeToken(shape NodeShape, root, nodeValue, bootstrapDir string) (Toke
 	}, nil
 }
 
-// RenewTunnelIdentity issues a new client identity for the tunnel into the
-// handover bundle the operator already carries to the node machine. The node
-// takes no part in it: neither the identity the gateway is bound by nor the
-// tunnel CA changes, so only the tunnel agent has to be pointed at the newly
-// delivered files and restarted.
+// RenewTunnelIdentity replaces only the tunnel agent’s credential in the handover bundle.
 func RenewTunnelIdentity(shape NodeShape, root, nodeBootstrap string) (TunnelRenewResult, error) {
 	if !filepath.IsAbs(nodeBootstrap) {
 		return TunnelRenewResult{}, errors.New("node bootstrap path must be absolute")
@@ -270,11 +209,6 @@ func RenewTunnelIdentity(shape NodeShape, root, nodeBootstrap string) (TunnelRen
 	}, nil
 }
 
-// RunNode runs the `node` command of a gateway's command line, after the word
-// that names the command: adding, listing, removing a node and renewing its
-// token are the same work on every shape — the arguments they take, the order
-// they write things in, the JSON they answer with — over the few places a
-// shape differs, which it fills in.
 func RunNode(args []string, open func(root string) (NodeShape, error), output io.Writer) error {
 	if len(args) == 0 {
 		return errors.New("missing node action")
@@ -359,9 +293,6 @@ func runNodeTokenRenew(args []string, open func(root string) (NodeShape, error),
 	return json.NewEncoder(output).Encode(result)
 }
 
-// RunTunnelRenew runs the `tunnel renew` command of a gateway's command line:
-// pointing a node's tunnel agent at a fresh identity is the same work on every
-// shape that has a tunnel.
 func RunTunnelRenew(args []string, open func(root string) (NodeShape, error), output io.Writer) error {
 	flags := flag.NewFlagSet("tunnel renew", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)

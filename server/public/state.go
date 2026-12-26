@@ -8,9 +8,6 @@ import (
 	"github.com/hxaxd/remote-everything/internal/infra/netaddr"
 )
 
-// publicPaths is what the entrance keeps in its own root. The device CA, the
-// device records and the invitations live there too, but they belong to the
-// device trust and are named by it.
 type publicPaths struct {
 	root      string
 	stateFile string
@@ -29,9 +26,6 @@ func (paths publicPaths) loadState() (gatewaycore.State, error) {
 	if err != nil {
 		return gatewaycore.State{}, err
 	}
-	// This gateway terminates nothing: what it serves is reached through the
-	// entrance in front of it, so every one of its listeners — and every node,
-	// which it reaches over its own tunnel — is on loopback.
 	for _, name := range listenerNames() {
 		address, err := state.Address(name)
 		if err != nil || !netaddr.ValidLoopback(address) {

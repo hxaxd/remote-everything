@@ -1,9 +1,3 @@
-// The panel one application's back gesture opens: how the screen is held, how the
-// page introduces itself, a refresh, and the way out. It replaces the bar that used
-// to sit over the page — the screen belongs to the page now, and everything the bar
-// carried (a reload and a close, and nothing else) is here, as two settings rows and
-// two actions.
-
 import { MessageKeys } from '../../core/model/MessageKeys';
 import { WebAppPrefs, WebOrientation, WebUserAgent } from '../../core/store/WebAppPrefs';
 import { Strings } from '../i18n/Strings';
@@ -131,9 +125,7 @@ export struct WebPanel {
   }
   @Builder
   OrientationChoices() {
-    // The chips read the preference directly, in this build — a @Builder
-    // taking `chosen` by value never refreshes on a state change, which is
-    // why a tap used to apply the choice but never move the highlight.
+    // A by-value @Builder parameter would freeze the selected preference.
     Text(Strings.text(MessageKeys.WEB_ORIENTATION_SYSTEM))
       .fontSize(TypeScale.footnote)
       .fontColor(this.prefs.orientation === WebOrientation.System
@@ -209,5 +201,4 @@ export struct WebPanel {
         }
       })
   }
-
 }

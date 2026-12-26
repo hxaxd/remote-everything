@@ -24,13 +24,11 @@ func TestSessionManager_Lifecycle(t *testing.T) {
 		t.Fatalf("unexpected session: %+v", session)
 	}
 
-	// Validate
 	got, ok := mgr.ValidateSession(session.Token)
 	if !ok || got.Fingerprint != fp {
 		t.Fatalf("expected valid session, got: %+v, ok=%v", got, ok)
 	}
 
-	// Persistence across reload
 	mgr2, err := NewSessionManager(root)
 	if err != nil {
 		t.Fatal(err)
@@ -40,7 +38,6 @@ func TestSessionManager_Lifecycle(t *testing.T) {
 		t.Fatalf("expected reloaded valid session, got: %+v, ok=%v", got2, ok)
 	}
 
-	// Ticket
 	ticket, err := mgr2.IssueTicket(session.Token)
 	if err != nil {
 		t.Fatal(err)
@@ -49,12 +46,10 @@ func TestSessionManager_Lifecycle(t *testing.T) {
 	if !ok || redeemedFp.Fingerprint != fp {
 		t.Fatalf("expected redeemed ticket fp=%q, got=%q, ok=%v", fp, redeemedFp, ok)
 	}
-	// Ticket must be single use
 	if _, ok := mgr2.RedeemTicket(ticket); ok {
 		t.Fatal("ticket was redeemed twice")
 	}
 
-	// Revoke
 	if err := mgr2.Revoke(session.RevokeToken, true); err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +57,6 @@ func TestSessionManager_Lifecycle(t *testing.T) {
 		t.Fatal("session should be revoked")
 	}
 
-	// Re-issue and RevokeFingerprint
 	s2, err := mgr2.Pair(fp, "Test Firefox", time.Hour)
 	if err != nil {
 		t.Fatal(err)
@@ -86,7 +80,6 @@ func TestWebHandler_StaticAndSessionMiddleware(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 1. Static asset: GET /
 	req := httptest.NewRequest("GET", "/", nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -94,7 +87,6 @@ func TestWebHandler_StaticAndSessionMiddleware(t *testing.T) {
 		t.Fatalf("expected 200 OK with html, got: %d %s", rec.Code, rec.Body.String())
 	}
 
-	// 2. Static asset: GET /web/style.css
 	reqCss := httptest.NewRequest("GET", "/web/style.css", nil)
 	recCss := httptest.NewRecorder()
 	handler.ServeHTTP(recCss, reqCss)
@@ -102,7 +94,6 @@ func TestWebHandler_StaticAndSessionMiddleware(t *testing.T) {
 		t.Fatalf("expected 200 OK for css, got: %d", recCss.Code)
 	}
 
-	// 3. Static asset: GET /web/app.js
 	reqJs := httptest.NewRequest("GET", "/web/app.js", nil)
 	recJs := httptest.NewRecorder()
 	handler.ServeHTTP(recJs, reqJs)
@@ -110,7 +101,6 @@ func TestWebHandler_StaticAndSessionMiddleware(t *testing.T) {
 		t.Fatalf("expected 200 OK for js, got: %d", recJs.Code)
 	}
 
-	// 4. Test WithWebSession Middleware
 	fp := strings.Repeat("2", 64)
 	session, err := mgr.Pair(fp, "Test Browser", time.Hour)
 	if err != nil {
@@ -125,7 +115,6 @@ func TestWebHandler_StaticAndSessionMiddleware(t *testing.T) {
 
 	wrapped := handler.WithWebSession(nextHandler)
 
-	// Case A: With Cookie
 	reqAuth := httptest.NewRequest("GET", "/__remote_everything/apps", nil)
 	reqAuth.AddCookie(&http.Cookie{Name: HostSessionCookieName, Value: session.Token})
 	recAuth := httptest.NewRecorder()
@@ -134,7 +123,6 @@ func TestWebHandler_StaticAndSessionMiddleware(t *testing.T) {
 		t.Fatalf("expected injected fingerprint %q, got %q", fp, capturedFingerprint)
 	}
 
-	// Case B: With Header
 	capturedFingerprint = ""
 	reqHeader := httptest.NewRequest("GET", "/__remote_everything/apps", nil)
 	reqHeader.Header.Set(SessionHeaderName, session.Token)

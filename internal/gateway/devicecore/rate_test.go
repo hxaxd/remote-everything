@@ -6,9 +6,6 @@ import (
 	"testing"
 )
 
-// What a request is counted against: the client, not whichever machine relayed it.
-// A gateway behind an entrance sees every device arrive from the entrance, so
-// counting the peer would put the whole deployment in one bucket.
 func TestClientIPIsTheClientRatherThanTheRelay(t *testing.T) {
 	for name, testCase := range map[string]struct {
 		remoteAddr string

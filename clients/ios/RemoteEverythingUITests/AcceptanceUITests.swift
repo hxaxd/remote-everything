@@ -1,11 +1,6 @@
 import XCTest
 
-/// The parts of acceptance that are visible from outside: the paired node's
-/// catalog lists what the node runs, and an application's page actually paints.
-/// The gateway, node, and demo application are the caller's fixtures, so the
-/// test skips unless `RE_E2E_PAIRED_NODE` names the node it should find.
 final class AcceptanceUITests: XCTestCase {
-
     func testNodeCatalogListsTheApplicationAndItPaints() throws {
         let nodeName = ProcessInfo.processInfo.environment["RE_E2E_PAIRED_NODE"]
         guard let nodeName, !nodeName.isEmpty else {
@@ -35,8 +30,6 @@ final class AcceptanceUITests: XCTestCase {
 }
 
 extension AcceptanceUITests {
-    /// Refresh must answer a gateway that changed while the app looked away.
-    /// The caller renames the node between launches and names it here.
     func testHomeRefreshReflectsTheGateway() throws {
         guard let renamed = ProcessInfo.processInfo.environment["RE_E2E_RENAMED_NODE"] else {
             throw XCTSkip("RE_E2E_RENAMED_NODE not provided; skipping the refresh check.")
@@ -51,8 +44,6 @@ extension AcceptanceUITests {
 }
 
 extension AcceptanceUITests {
-    /// Changing the appearance must re-render the screen the change was made on,
-    /// not only the screens opened afterwards.
     func testAppearanceReRendersTheSettingsScreen() throws {
         guard ProcessInfo.processInfo.environment["RE_E2E_APPEARANCE_CHECK"] != nil else {
             throw XCTSkip("RE_E2E_APPEARANCE_CHECK not provided; skipping the appearance check.")
@@ -75,8 +66,6 @@ extension AcceptanceUITests {
 }
 
 extension AcceptanceUITests {
-    /// A capture of the pairing sheet for review; the layout it shows is the
-    /// subject, so it asserts only that the sheet opened.
     func testCapturePairingSheet() throws {
         guard ProcessInfo.processInfo.environment["RE_E2E_CAPTURE_PAIR"] != nil else {
             throw XCTSkip("RE_E2E_CAPTURE_PAIR not provided; skipping the capture.")
@@ -96,8 +85,6 @@ extension AcceptanceUITests {
 }
 
 extension AcceptanceUITests {
-    /// A pull past the short threshold must run the refresh, exactly like the
-    /// toolbar button does.
     func testPullToRefreshReflectsTheGateway() throws {
         guard let renamed = ProcessInfo.processInfo.environment["RE_E2E_SWIPED_NODE"] else {
             throw XCTSkip("RE_E2E_SWIPED_NODE not provided; skipping the pull check.")
@@ -112,9 +99,6 @@ extension AcceptanceUITests {
 }
 
 extension AcceptanceUITests {
-    /// The pending device can be left on the home list and keeps being checked:
-    /// an operator approves it while the app sits there, and the row turns into
-    /// the node without anyone touching the app.
     func testPendingApprovalLeavesAndCompletesInBackground() throws {
         let env = ProcessInfo.processInfo.environment
         guard let uri = env["RE_E2E_PENDING_URI"], let nodeName = env["RE_E2E_PENDING_NODE"] else {
@@ -162,7 +146,7 @@ extension AcceptanceUITests {
         XCTAssertTrue(app.staticTexts[nodeName].waitForExistence(timeout: 5))
         attach(app, "home-pending")
 
-        // The operator approves from the gateway; the poll must finish it here.
+        // Approval is performed by the gateway operator while this sheet stays open.
         let approved = NSPredicate(format: "exists == false")
         expectation(for: approved, evaluatedWith: badge)
         waitForExpectations(timeout: 120)
@@ -179,7 +163,6 @@ extension AcceptanceUITests {
 }
 
 extension AcceptanceUITests {
-    /// Starting a new attempt ends the pending one: at most one pending at a time.
     func testANewAttemptEndsThePendingOne() throws {
         let env = ProcessInfo.processInfo.environment
         guard let uri = env["RE_E2E_PENDING_URI2"] else {
@@ -215,7 +198,6 @@ extension AcceptanceUITests {
         let badge = app.staticTexts["待批准"]
         XCTAssertTrue(badge.waitForExistence(timeout: 15), "the pending row did not appear")
 
-        // A new attempt replaces it; closing that attempt must leave nothing behind.
         app.buttons["home.add"].tap()
         let cancel = app.buttons["取消"]
         XCTAssertTrue(cancel.waitForExistence(timeout: 10))
@@ -228,9 +210,6 @@ extension AcceptanceUITests {
 }
 
 extension AcceptanceUITests {
-    /// Prints the home tree and the tree after an explicit refresh. This is the
-    /// observation half of the topology checks: what the merged list really is,
-    /// not what the fixtures say it should be.
     func testHomeProbe() throws {
         guard ProcessInfo.processInfo.environment["RE_E2E_PROBE_HOME"] != nil else {
             throw XCTSkip("RE_E2E_PROBE_HOME not provided; skipping the home probe.")

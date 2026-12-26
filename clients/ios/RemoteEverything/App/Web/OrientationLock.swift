@@ -1,15 +1,7 @@
 import UIKit
 
-/// The orientation the web host is holding the screen in.
-///
-/// iOS has no per-screen orientation: the app as a whole declares what it
-/// supports, and one application's panel choice has to be made true for the
-/// whole app while that application is open. The delegate reads the mask from
-/// here, and a change is applied twice — the supported set is updated, and the
-/// scene is asked to rotate to it, because a set that changed without a
-/// rotation request is a set that only takes effect at the next rotation.
+// iOS applies orientation at scene level. Update both the supported mask and the active scene.
 final class OrientationLock {
-
     static let shared = OrientationLock()
 
     private(set) var mask: UIInterfaceOrientationMask = .all
@@ -26,10 +18,6 @@ final class OrientationLock {
         scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask))
     }
 
-    /// Leaving the application gives the screen back to the system. Setting the
-    /// mask alone only re-allows rotation; the list would stay in the landscape
-    /// the web application asked for until the device is turned. Ask the scene
-    /// to return to the device's orientation as well.
     func release() {
         mask = .all
         let saved = restoreMask

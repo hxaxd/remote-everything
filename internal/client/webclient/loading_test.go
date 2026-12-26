@@ -15,7 +15,6 @@ import (
 	"github.com/hxaxd/remote-everything/internal/client/webloading"
 )
 
-// Exercise the authenticated response path in a real browser, with delayed application content.
 func TestBrowserLoading(t *testing.T) {
 	if os.Getenv("PLAYWRIGHT_MODULE") == "" {
 		t.Skip("PLAYWRIGHT_MODULE not configured")
@@ -30,17 +29,12 @@ func TestBrowserLoading(t *testing.T) {
 	}))
 	defer upstream.Close()
 	target, _ := url.Parse(upstream.URL)
-	proxy := httputil.NewSingleHostReverseProxy(target)
+	proxy := &httputil.ReverseProxy{ModifyResponse: webloading.Apply}
 	proxy.Rewrite = func(pr *httputil.ProxyRequest) {
 		pr.SetURL(target)
-		pr.SetXForwarded()
-		if _, ok := pr.Out.Header["User-Agent"]; !ok {
-			pr.Out.Header.Set("User-Agent", "")
-		}
 		proxysecurity.StripInternalHeaders(pr.Out.Header)
 		webloading.Prepare(pr.Out)
 	}
-	proxy.ModifyResponse = webloading.Apply
 	manager, _ := NewSessionManager(t.TempDir())
 	credential, err := manager.Pair(strings.Repeat("a", 64), "Browser", DefaultSessionTTL)
 	if err != nil {

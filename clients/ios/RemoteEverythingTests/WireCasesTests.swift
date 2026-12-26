@@ -1,13 +1,7 @@
 import XCTest
 @testable import RemoteEverything
 
-/// The wire-strictness cases all three clients run, from
-/// `clients/behavior/fixtures/wire-cases.json`: every case goes through the same
-/// production strict decoders, so a rule this client enforces and another does
-/// not shows up here as a failure, and vice versa. The fixture is the arbiter;
-/// this test is only its runner.
 final class WireCasesTests: XCTestCase {
-
     func testTheWireIsAsStrictHereAsTheFixtureSays() throws {
         let data = try fixtureData("wire-cases.json")
         let document = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
@@ -61,9 +55,6 @@ final class WireCasesTests: XCTestCase {
         }
     }
 
-    /// An activation is the connected catalog with code=ready (activation.schema.json),
-    /// or a refusal — never the offline catalog, never a connected node that
-    /// cannot say what it runs. The same rule the production `activate` applies.
     private func decodeActivation(_ decoder: JSONDecoder, data: Data) throws {
         if let catalog = try? decoder.decode(CatalogResponse.self, from: data) {
             guard catalog.computerConnected, catalog.code == .ready else {
@@ -71,11 +62,8 @@ final class WireCasesTests: XCTestCase {
             }
             return
         }
-        // Not a catalog; it must be a refusal.
         _ = try decoder.decode(ErrorResponse.self, from: data)
     }
-
-    // MARK: - Loading
 
     private static func fixturesDirectory() -> URL {
         let thisFile = URL(fileURLWithPath: #filePath)

@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - 'skills/**'
+      - '**/*.md'
       - 'scripts/**'
       - 'clients/android/release-signer.sha256'
       - '.github/workflows/nodes.yml'
@@ -21,6 +22,7 @@ on:
   pull_request:
     paths:
       - 'skills/**'
+      - '**/*.md'
       - 'scripts/**'
       - 'clients/android/release-signer.sha256'
       - '.github/workflows/nodes.yml'
@@ -57,6 +59,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Check local documentation links
+        run: python scripts/tests/check-doc-links.py
       - name: Validate Skills, runtime records, and deployment scripts
         run: |
           python -m unittest \

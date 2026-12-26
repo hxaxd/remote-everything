@@ -1,11 +1,3 @@
-// Package deploymentbootstrap is the identity a gateway hands to a node: the one
-// document an operator carries between the two machines. A gateway runs wherever it
-// runs, so this is the only way it reaches a node — there is no gateway that imports
-// its own binding — and a node knows a gateway by this and nothing else: not its
-// certificates, not its tunnel, not its other nodes.
-//
-// What a gateway owns on its own machine belongs to the gateway, and the shape that
-// owns a tunnel keeps its material in its own package.
 package deploymentbootstrap
 
 import (
@@ -28,10 +20,6 @@ const (
 
 var hex64 = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
-// Manifest describes the identity bundle a gateway hands to a node. It carries
-// the installation identity and the control token and nothing else: a node
-// knows its gateways by identity alone, and everything else a gateway owns —
-// its certificates, its tunnel — stays on the gateway side.
 type Manifest struct {
 	Schema         int    `json:"schema"`
 	InstallationID string `json:"installation_id"`
@@ -43,11 +31,7 @@ type NodeBundle struct {
 	ControlToken   string
 }
 
-// WriteNodeBundle writes the identity bundle an operator carries to a node.
-// Writing the same identity twice is idempotent; a bundle that already holds
-// another identity is refused rather than overwritten, because a node is handed
-// what it binds with once and a silent replacement would leave that machine
-// authenticating with a token this gateway no longer has.
+// WriteNodeBundle accepts an identical bundle and rejects a different identity.
 func WriteNodeBundle(root, installationID, controlToken string) error {
 	if !filepath.IsAbs(root) {
 		return errors.New("bootstrap output path must be absolute")
@@ -71,10 +55,7 @@ func WriteNodeBundle(root, installationID, controlToken string) error {
 	return writeNodeBundle(root, installationID, controlToken)
 }
 
-// ReplaceNodeBundle writes the same bundle over one that is already there. It is
-// how a replaced control token reaches the machine it belongs to: the operator
-// asked for the replacement, and the machine replaces its binding with what it is
-// handed — the only thing that can tell it, since a node never reaches back here.
+// ReplaceNodeBundle overwrites an existing binding after an explicit token rotation.
 func ReplaceNodeBundle(root, installationID, controlToken string) error {
 	if !filepath.IsAbs(root) {
 		return errors.New("bootstrap output path must be absolute")

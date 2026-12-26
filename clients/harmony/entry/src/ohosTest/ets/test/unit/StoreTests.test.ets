@@ -1,8 +1,3 @@
-// Store tests: what this client writes into its own sandbox, read back. The
-// pairing stage file, the node cache, and the settings/identity store — no
-// gateway, no certificate manager, nothing beyond the test context's own
-// directories, which is all these stores ever touch.
-
 import { describe, expect, it } from '@ohos/hypium';
 import { abilityDelegatorRegistry } from '@kit.TestKit';
 import { preferences } from '@kit.ArkData';
@@ -53,16 +48,12 @@ export default function storeTests() {
     });
 
     it('StagedSetup_expiry_is_the_window_the_gateway_named', 0, () => {
-      // A window that has passed is expired; one still open is not; the boundary
-      // instant itself is gone.
       expect(staged(1_000, null).expired).assertTrue();
       expect(staged(Date.now() + 60_000, null).expired).assertFalse();
       expect(staged(Date.now(), null).expired).assertTrue();
     });
 
     it('StagedSetupStore_reads_back_what_it_staged', 0, () => {
-      // The vault is only constructed so the store can be built; none of its
-      // platform calls run in these tests.
       const store: StagedSetupStore = new StagedSetupStore(new IdentityVault());
       const pin: ServerPin = new ServerPin(FINGERPRINT, PUBLIC_KEY_PIN);
       store.stage(staged(Date.now() + 600_000, pin));
