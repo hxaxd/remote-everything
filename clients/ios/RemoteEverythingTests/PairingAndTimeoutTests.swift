@@ -123,7 +123,7 @@ final class PairingAndTimeoutTests: XCTestCase {
         configuration.protocolClasses = [PairingAndTimeoutProtocol.self]
         let client = GatewayClient(origin: "https://gateway.example", credential: nil, pin: nil, configuration: configuration)
         XCTAssertGreaterThanOrEqual(configuration.timeoutIntervalForResource, 30)
-        let answer = try await client.stop(nodeID: String(repeating: "a", count: 64), appID: "dsh")
+        let answer = try await client.stop(nodeID: String(repeating: "a", count: 64), appID: "editor")
         XCTAssertTrue(answer.ok)
         XCTAssertEqual(answer.code, .stopped)
     }
@@ -141,7 +141,7 @@ private final class PairingAndTimeoutProtocol: URLProtocol {
             {"ok":true,"device_name":"Phone","certificate_fingerprint":"\(String(repeating: "b", count: 64))","credential_format":"pkcs12","credential_pkcs12":"AA==","pending_expires_at":"2099-01-01T00:00:00Z"}
             """
         } else {
-            XCTAssertEqual(url.path, GatewayClient.Paths.stop("dsh"))
+            XCTAssertEqual(url.path, GatewayClient.Paths.stop("editor"))
             XCTAssertEqual(request.timeoutInterval, 30)
             body = """
             {"ok":true,"action":"stop","computer_connected":true,"enabled":false,"running":false,"code":"stopped"}

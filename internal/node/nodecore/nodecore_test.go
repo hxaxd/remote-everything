@@ -413,8 +413,8 @@ func registerTestApplication(t *testing.T, root string, app AppDefinition) {
 
 func TestAppListHidesAdapterSourceAndAdapterCommandShowsIt(t *testing.T) {
 	_, setup := initializeTestNode(t)
-	adapted := testApplication(t, "dsh")
-	adapted.Name = "DSH"
+	adapted := testApplication(t, "adapted")
+	adapted.Name = "Adapted"
 	adapted.Adapter = "function onStart() {}\n"
 	plain := testApplication(t, "plain")
 	plain.Name = "Plain"
@@ -432,7 +432,7 @@ func TestAppListHidesAdapterSourceAndAdapterCommandShowsIt(t *testing.T) {
 	if err := json.Unmarshal(listed.Bytes(), &decoded); err != nil {
 		t.Fatalf("app list output is not decodable: %v", err)
 	}
-	if len(decoded.Apps) != 2 || decoded.Apps[0]["name"] != "DSH" || decoded.Apps[1]["name"] != "Plain" {
+	if len(decoded.Apps) != 2 || decoded.Apps[0]["name"] != "Adapted" || decoded.Apps[1]["name"] != "Plain" {
 		t.Fatalf("app list lost application metadata: %s", listed.String())
 	}
 	for _, app := range decoded.Apps {
@@ -441,7 +441,7 @@ func TestAppListHidesAdapterSourceAndAdapterCommandShowsIt(t *testing.T) {
 		}
 	}
 	var source bytes.Buffer
-	if Run([]string{"app", "adapter", "--state", setup.State, "dsh"}, testPlatform{}, &source, &stderr) != 0 {
+	if Run([]string{"app", "adapter", "--state", setup.State, "adapted"}, testPlatform{}, &source, &stderr) != 0 {
 		t.Fatal(stderr.String())
 	}
 	if source.String() != adapted.Adapter {

@@ -17,7 +17,7 @@
 
 ## 项目介绍
 
-DSH（DeepSeek Harness）、SillyTavern（酒馆）和你自己写的小工具都运行在电脑上，但你不必一直坐在电脑前。
+用手机就能打开电脑上的 Pi Web、SillyTavern（酒馆）或自己写的网页工具。
 
 Remote Everything 在电脑上运行一个轻量节点，把明确登记的本地 Web 应用送到 Android、iOS 或 HarmonyOS 客户端。它不改造原应用、不把数据搬到第三方云端：同网直接连接，异地则经过你自己的服务器或已有组网。
 
@@ -31,7 +31,7 @@ Remote Everything 在电脑上运行一个轻量节点，把明确登记的本�
 - 🔐 **设备级信任**：公网设备必须经过单次邀请、证书申请、完整指纹人工确认和 mTLS 激活。
 - 🌐 **同网与异地**：LAN 或已有组网直接访问；公网模式复用服务器 443，由 Caddy 与 FRP 提供受控入口。
 - 🧭 **多电脑任选**：每台电脑一个全局唯一 ID，一个网关能同时服务多台；手机先选节点再选路，设备按节点逐个授权。
-- 🧩 **应用即接即用**：已适配 DSH（DeepSeek Harness）与 SillyTavern（酒馆），其他本地 Web 应用也可按统一定义接入。
+- 🧩 **应用即接即用**：提供 [Pi Web](apps/pi-web/NOTES.md) 与 [SillyTavern（酒馆）](apps/sillytavern/NOTES.md) 的接入模板，其他本地 Web 应用也可按统一定义接入。
 - 🤖 **Agent 驱动运维**：安装、接入应用、配对设备、巡检、升级和卸载都有可执行 Skill，不依赖手写部署笔记。
 
 ## 支持范围
@@ -42,7 +42,7 @@ Remote Everything 在电脑上运行一个轻量节点，把明确登记的本�
 | 电脑节点 | Windows · Linux · macOS |
 | LAN 入口（同网 / 已有组网） | Windows · Linux · macOS |
 | 公网网关 | 仅 Linux |
-| 已适配应用 | DSH（DeepSeek Harness）· SillyTavern（酒馆） |
+| 已适配应用 | Pi Web · SillyTavern（酒馆） |
 | 多电脑 | 每台电脑一个节点；一个网关可服务多台，客户端多 Profile 切换 |
 
 ## 工作原理
@@ -58,7 +58,7 @@ Android / iOS / HarmonyOS
           ▼
  Windows / Linux / macOS Node（一台或多台）
           │
-          ├── DSH（DeepSeek Harness）
+          ├── Pi Web
           ├── SillyTavern（酒馆）
           └── 其他 loopback Web 应用
 ```
@@ -106,8 +106,8 @@ Android 可安装当前 [Release](https://github.com/hxaxd/remote-everything/rel
 
 ## 适合的场景
 
-- 通勤途中随时查看和操作家里或工位电脑上的 DSH（DeepSeek Harness）控制台；
-- 在移动设备上使用本机 SillyTavern（酒馆），同时保留独立登录态；
+- 通勤途中用手机在 Pi Web 里查看电脑上的编程会话。
+- 在移动设备上使用本机 SillyTavern（酒馆），同时保留独立登录态。
 - 用一个客户端管理多台不同系统的电脑，而不暴露每个应用的原始端口。
 
 ## 参与项目

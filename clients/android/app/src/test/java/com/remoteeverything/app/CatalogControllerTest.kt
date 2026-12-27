@@ -60,7 +60,7 @@ class CatalogControllerTest {
             }
             val controller = controller(scope, client)
             controller.watchNode(a)
-            controller.control(a, "dsh", true)
+            controller.control(a, "editor", true)
             controller.stopWatching()
             controller.watchNode(b)
             result.complete(offlineControl())
@@ -79,7 +79,7 @@ class CatalogControllerTest {
             }
             val controller = controller(scope, client)
             controller.watchNode(a)
-            controller.control(a, "dsh", true)
+            controller.control(a, "editor", true)
             controller.watchNode(b)
             controller.watchNode(a)
             result.complete(offlineControl())
@@ -105,7 +105,7 @@ class CatalogControllerTest {
                 }
                 val controller = controller(scope, client)
                 controller.watchNode(a)
-                controller.control(a, "dsh", true)
+                controller.control(a, "editor", true)
                 requested.await()
                 controller.watchNode(b)
                 result.complete(ControlResponse(true, ControlAction.STATUS, true, true, true,
@@ -237,9 +237,9 @@ class CatalogControllerTest {
             }
             val controller = controller(scope, client) { notices.add(it) }
             controller.watchNode(a)
-            controller.control(a, "dsh", true)
+            controller.control(a, "editor", true)
             assertTrue(notices.isEmpty())
-            assertTrue("dsh" in controller.controls.value)
+            assertTrue("editor" in controller.controls.value)
             val code = if (running) ControlCode.READY else ControlCode.STOPPED
             result.complete(ControlResponse(true, ControlAction.STATUS, true, running, running, code))
             withTimeout(5_000) { controller.controls.first { it.isEmpty() } }
@@ -266,7 +266,7 @@ class CatalogControllerTest {
             }
             val controller = controller(scope, client) { notices.add(it) }
             controller.watchNode(a)
-            controller.control(a, "dsh", true)
+            controller.control(a, "editor", true)
             assertEquals(listOf(R.string.error_control_failed), notices)
             assertTrue(controller.controls.value.isEmpty())
         } finally {

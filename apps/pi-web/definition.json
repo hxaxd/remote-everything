@@ -1,0 +1,1 @@
+{"id":"pi-web","name":"PI WEB","description":"Pi 编码代理网页控制台","icon":"π","accent":"#0d9488","launch_fragment":"","proxy_url":"http://127.0.0.1:{{PORT}}","command":"{{NODE}}","arguments":["{{LAUNCHER}}"],"stop_command":"","stop_arguments":[],"workdir":"{{WORKDIR}}"}
