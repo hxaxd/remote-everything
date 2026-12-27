@@ -6,7 +6,7 @@ import (
 )
 
 func TestAnApplicationIDIsAHostnameLabel(t *testing.T) {
-	for _, id := range []string{"editor", "dsh", "a", "a1", "0app", strings.Repeat("a", 63)} {
+	for _, id := range []string{"editor", "ide", "a", "a1", "0app", strings.Repeat("a", 63)} {
 		if !ValidAppID(id) {
 			t.Fatalf("the application id %q was refused", id)
 		}

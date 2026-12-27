@@ -10,11 +10,11 @@ const nodeA = 'a'.repeat(64),
 const invitation = 'a'.repeat(43);
 const apps = [
   {
-    id: 'dsh',
-    name: 'DSH',
-    description: 'DeepSeek Harness 网页控制台',
-    icon: 'DS',
-    accent: '#4d6bfe',
+    id: 'pi-web',
+    name: 'Pi Web',
+    description: 'Pi 编码代理网页控制台',
+    icon: 'π',
+    accent: '#0d9488',
     launch_fragment: '',
     computer_connected: true,
     enabled: true,
@@ -280,7 +280,7 @@ let browser, server;
     await visible('#view-dashboard');
     await checkText('#current-node-badge', '已连接');
     assert.equal(await page.locator('.app-row').count(), 2);
-    await checkText('.app-row', 'DSH');
+    await checkText('.app-row', 'Pi Web');
     await checkText('.app-row .status', '运行中');
     const saved = JSON.stringify((await context.storageState({ indexedDB: true })).origins);
     assert(
@@ -314,7 +314,7 @@ let browser, server;
   async function searchByApplicationName() {
     await page.keyboard.press('/');
     assert.equal(await page.locator('#app-search').evaluate((el) => el === document.activeElement), true);
-    await page.locator('#app-search').fill('DSH');
+    await page.locator('#app-search').fill('Pi Web');
     assert.equal(await page.locator('.app-row').count(), 1);
     await page.locator('#app-search').fill('missing');
     await checkText('#empty-title', '没有找到应用');
@@ -429,7 +429,7 @@ let browser, server;
     await page.locator('#btn-retry').click();
     await checkText('#current-node-badge', '已连接');
     stopFailure = true;
-    await page.getByRole('button', { name: '停止 DSH', exact: true }).click();
+    await page.getByRole('button', { name: '停止 Pi Web', exact: true }).click();
     await checkText('.app-inline-error', '未能停止');
     stopFailure = false;
     statusOnly = true;

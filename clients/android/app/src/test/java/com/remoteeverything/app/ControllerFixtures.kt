@@ -30,7 +30,7 @@ internal fun controllerNodes(id: String) = NodesResponse(true, listOf(NodeDto(id
 
 internal fun controllerCatalog(name: String, code: AppCode = AppCode.READY) = CatalogResponse(
     true, true, CatalogCode.READY,
-    listOf(AppDto("dsh", name, "", "", "", "", true,
+    listOf(AppDto("editor", name, "", "", "", "", true,
         code == AppCode.READY || code == AppCode.STARTING,
         code == AppCode.READY || code == AppCode.STOPPING, code)),
 )

@@ -25,7 +25,7 @@ function catalogFixture() {
       code === 'ready' || code === 'stopping',
       code
     );
-  const catalog = (name) => new D.CatalogResponse(true, true, 'ready', [app('dsh', name)]);
+  const catalog = (name) => new D.CatalogResponse(true, true, 'ready', [app('editor', name)]);
   const nodes = {
     nodeRow: (id) => rows.get(id),
     selectorForCatalog: () => new PathSelector(),
@@ -211,7 +211,7 @@ test('The stop helper fails while the app is already down', async (t) => {
   const c = new CatalogController(
     {
       connect: async () => {},
-      apps: async () => catalog('DSH'),
+      apps: async () => catalog('Editor'),
       status: async () => status,
       stop: async () =>
         new D.ControlResponse(

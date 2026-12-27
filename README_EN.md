@@ -17,7 +17,7 @@
 
 ## Introduction
 
-DSH (DeepSeek Harness), SillyTavern, and the small tools you write all run on your computer—but you do not have to stay in front of it.
+Open Pi Web, SillyTavern, or your own web tools on your phone while they run on your computer.
 
 Remote Everything runs a lightweight node on the computer and delivers explicitly registered local Web apps to Android, iOS, or HarmonyOS clients. It does not modify the original apps or move data to a third-party cloud: connect directly on the same network, or remotely through your own server or existing overlay network.
 
@@ -31,7 +31,7 @@ Remote Everything runs a lightweight node on the computer and delivers explicitl
 - 🔐 **Device-level trust**: public devices require a single-use invitation, certificate request, full-fingerprint human confirmation, and mTLS activation.
 - 🌐 **LAN and remote**: access over LAN or an existing overlay; public mode reuses server port 443, with Caddy and FRP as the controlled entry.
 - 🧭 **Pick any computer**: each computer is one globally unique ID and a single gateway can serve several; the phone picks the node first, then the route, and grants the device one node at a time.
-- 🧩 **Apps ready to plug in**: DSH (DeepSeek Harness) and SillyTavern are adapted; other local Web apps can use the same definition.
+- 🧩 **Apps ready to plug in**: Use the [Pi Web](apps/pi-web/NOTES.md) and [SillyTavern](apps/sillytavern/NOTES.md) templates or define your own local web app.
 - 🤖 **Agent-driven operations**: installation, app onboarding, device pairing, inspection, upgrades, and removal all have executable Skills—no handwritten deploy notes required.
 
 ## Supported scope
@@ -42,7 +42,7 @@ Remote Everything runs a lightweight node on the computer and delivers explicitl
 | Computer nodes | Windows · Linux · macOS |
 | LAN entrance (same network / overlay) | Windows · Linux · macOS |
 | Public gateway | Linux only |
-| Adapted apps | DSH (DeepSeek Harness) · SillyTavern |
+| Adapted apps | Pi Web · SillyTavern |
 | Multiple computers | One node per computer; one gateway can serve several, multi-Profile switching on the client |
 
 ## How it works
@@ -58,7 +58,7 @@ Android / iOS / HarmonyOS
           ▼
  Windows / Linux / macOS Node (one or many)
           │
-          ├── DSH (DeepSeek Harness)
+          ├── Pi Web
           ├── SillyTavern
           └── other loopback Web apps
 ```
@@ -106,8 +106,8 @@ Do not open a public Issue for a security vulnerability; report privately via th
 
 ## Good fit
 
-- Check and operate the DSH (DeepSeek Harness) console on a home or office computer while commuting;
-- Use local SillyTavern on a mobile device with an isolated login state;
+- Check a coding session in Pi Web from your phone while commuting.
+- Use local SillyTavern on a mobile device with an isolated login state.
 - Manage computers on different OSes with one client without exposing each app's raw port.
 
 ## Contributing

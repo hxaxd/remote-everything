@@ -282,42 +282,6 @@ final class WebAcceptanceUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["KEYBOARD:rotate"].exists)
     }
 
-    func testDshProbe() throws {
-        guard ProcessInfo.processInfo.environment["RE_E2E_DSH_RUN"] != nil else {
-            throw XCTSkip("RE_E2E_DSH_RUN not provided")
-        }
-        openFresh("DSH Acceptance", marker: "DSH", wait: false)
-        sleep(8)
-        capture("d01-dsh-first-open")
-        print("DSH_TREE\n\(app.debugDescription)")
-        openPanel()
-        if app.buttons["刷新"].waitForExistence(timeout: 5) {
-            app.buttons["刷新"].tap()
-        }
-        sleep(8)
-        capture("d01-dsh-refreshed")
-        print("DSH_REFRESH_TREE\n\(app.debugDescription)")
-    }
-
-    func testDshAfterRestartAndContinue() throws {
-        guard ProcessInfo.processInfo.environment["RE_E2E_DSH_RUN"] != nil else {
-            throw XCTSkip("RE_E2E_DSH_RUN not provided")
-        }
-        openFresh("DSH Acceptance", marker: "DSH", wait: false)
-        sleep(8)
-        capture("d02-dsh-after-restart")
-        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'authentication required'")).firstMatch.exists, "DSH asked for authentication after a restart")
-        let go = app.buttons["继续"]
-        if go.waitForExistence(timeout: 5) {
-            go.tap()
-            sleep(5)
-            capture("d05-dsh-main")
-            print("DSH_MAIN\n\(app.debugDescription)")
-        } else {
-            capture("d05-dsh-no-continue")
-        }
-    }
-
     func testHTTPDownloadSavesFile() throws {
         openFresh("Fixture A", marker: "FIXTURE-A-READY")
         tapLink("下载")
