@@ -11,7 +11,7 @@ iOS 客户端以 Apple 开发者账号签名装到真机；免费账号（Person
 
 ## 定时重签
 
-**手动（应急）**：连 USB，`xcodebuild` 以 `-allowProvisioningUpdates` 自动管理签名构建，`xcrun devicectl device install app --device <UDID> <App>` 安装。构建命令、UDID 与本机事实见 `AGENTS.local.md`。
+**手动（应急）**：连 USB，`xcodebuild` 以 `-allowProvisioningUpdates` 自动管理签名构建，`xcrun devicectl device install app --device <UDID> <App>` 安装。按 `AGENTS.local.md` 定位签名环境，从当前连接的设备核对 UDID。
 
 **自动（launchd，形态即“每日循环”）**：脚本每天由 LaunchAgent 触发一次，重签 → 编译 → `devicectl` 无线安装。三个要点：
 
