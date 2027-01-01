@@ -1,18 +1,12 @@
 # AGENTS.md
 
-本仓库里给 Agent 用的索引。步骤在 `skills/`，当前机器上的事实在 `AGENTS.local.md`。
+修改代码时按下方架构判断影响范围。操作具体实例时，先确认是哪台机器、哪一条连接，再按任务选择手册。
 
-## 阅读顺序
+## 操作实例
 
-1. 本文件  
-2. `AGENTS.local.md`（有的话）  
-3. 对应 `skills/*/SKILL.md` 及其 `references/`
+先从本机 `AGENTS.local.md`（如有）定位运行目录、服务管理器和实例边界。实际监听、设备授权和正在运行的版本以对应组件的当前状态为准。按下表读相应手册，遇到具体问题再查它引用的资料。仓库内的手册可以直接使用。
 
-`skills/` 放在仓库里直接用即可，不要求装进编辑器；要装也可以。
-
-## `AGENTS.local.md`
-
-本地笔记本（gitignore）。记拓扑、installationId、runtime 路径、端口、应用、设备、产物路径、坑、流水。示例：[`AGENTS.local.example.md`](AGENTS.local.example.md)。
+按[本机示例](AGENTS.local.example.md)维护接手信息。原位更新当前约束和证据位置，部署日志、构建记录、设备验收材料各留在本机原件中。不要把本机记录提交到仓库。
 
 ## 架构
 
@@ -38,4 +32,4 @@
 
 详见 [`skills/README.md`](skills/README.md)。
 
-运行目录：`.runtime/`（外部二进制在 `.runtime/bin/`）。实例细节只写 `AGENTS.local.md`。
+默认运行目录为 `.runtime/`，外部二进制在 `.runtime/bin/`。
